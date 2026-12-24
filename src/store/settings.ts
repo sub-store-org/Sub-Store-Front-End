@@ -4,6 +4,7 @@ import { useGlobalStore } from '@/store/global';
 import { useAppNotifyStore } from "@/store/appNotify";
 import { DEFAULT_IMAGE_FIT, normalizeImageFit } from "@/utils/iconFit";
 import { runFrontendRequestTask } from "@/utils/requestConcurrency";
+import { normalizeTagArray } from "@/utils/shareTags";
 import { Toast } from "@nutui/nutui";
 import { defineStore } from "pinia";
 // import { useEnvApi } from '@/api/env';
@@ -270,6 +271,8 @@ export const useSettingsStore = defineStore("settingsStore", {
       },
       gistUpload: "base64",
       gistDownloadTokenStrategy: "ask",
+      tagOrder: [],
+      customTags: [],
       avatarUrl: "",
       artifactStore: "",
       artifactStoreStatus: "",
@@ -395,6 +398,8 @@ export const useSettingsStore = defineStore("settingsStore", {
         this.gistDownloadTokenStrategy = normalizeGistDownloadTokenStrategy(
           res.data.data.gistDownloadTokenStrategy,
         );
+        this.tagOrder = normalizeTagArray(res.data.data.tagOrder);
+        this.customTags = normalizeTagArray(res.data.data.customTags);
       } else {
         this.hasFetchedSettings = false;
         showNotify({
@@ -437,6 +442,12 @@ export const useSettingsStore = defineStore("settingsStore", {
         this.gistDownloadTokenStrategy = normalizeGistDownloadTokenStrategy(
           res.data.data.gistDownloadTokenStrategy,
         );
+        if (Array.isArray(res.data.data.tagOrder)) {
+          this.tagOrder = normalizeTagArray(res.data.data.tagOrder);
+        }
+        if (Array.isArray(res.data.data.customTags)) {
+          this.customTags = normalizeTagArray(res.data.data.customTags);
+        }
         if (options?.notifySuccess !== false) {
           showNotify({ type: "success", title: t(`myPage.notify.save.succeed`) });
         }
@@ -532,6 +543,97 @@ export const useSettingsStore = defineStore("settingsStore", {
       globalStore.settabBar(false);
       globalStore.settabBar2(false);
       globalStore.setSubProgressStyle('hidden');
+    },
+    setTagOrderLocal(tagOrder: string[]) {
+      this.tagOrder = normalizeTagArray(tagOrder);
+    },
+    setCustomTagsLocal(customTags: string[]) {
+      this.customTags = normalizeTagArray(customTags);
+    },
+    async changeCustomTags(
+      customTags: string[],
+      options?: { tagOrder?: string[]; notifySuccess?: boolean },
+    ) {
+      const { showNotify } = useAppNotifyStore();
+      const normalized = normalizeTagArray(customTags);
+      const previousCustomTags = [...(this.customTags || [])];
+      const previousTagOrder = [...(this.tagOrder || [])];
+      const payload: SettingsPostData = { customTags: normalized };
+
+      this.customTags = normalized;
+      if (options?.tagOrder) {
+        const normalizedOrder = normalizeTagArray(options.tagOrder);
+        payload.tagOrder = normalizedOrder;
+        this.tagOrder = normalizedOrder;
+      }
+
+      try {
+        const res = await settingsApi.setSettings(payload);
+        if (res?.data?.status === "success") {
+          if (Array.isArray(res.data.data?.customTags)) {
+            this.customTags = normalizeTagArray(res.data.data.customTags);
+          }
+          if (Array.isArray(res.data.data?.tagOrder)) {
+            this.tagOrder = normalizeTagArray(res.data.data.tagOrder);
+          }
+          if (options?.notifySuccess) {
+            showNotify({ type: "success", title: t("tagManage.notify.createSucceed") });
+          }
+          return true;
+        }
+
+        this.customTags = previousCustomTags;
+        this.tagOrder = previousTagOrder;
+        showNotify({
+          title: getSettingsErrorMessage(res?.data) || t("tagManage.notify.createFailed"),
+          type: "danger",
+        });
+        return false;
+      } catch (error) {
+        this.customTags = previousCustomTags;
+        this.tagOrder = previousTagOrder;
+        showNotify({
+          title: t("tagManage.notify.createFailed"),
+          type: "danger",
+        });
+        return false;
+      }
+    },
+    async changeTagOrder(
+      tagOrder: string[],
+      options?: { notifySuccess?: boolean },
+    ) {
+      const { showNotify } = useAppNotifyStore();
+      const normalized = normalizeTagArray(tagOrder);
+      const previousOrder = [...(this.tagOrder || [])];
+      this.tagOrder = normalized;
+
+      try {
+        const res = await settingsApi.setSettings({ tagOrder: normalized });
+        if (res?.data?.status === "success") {
+          if (Array.isArray(res.data.data?.tagOrder)) {
+            this.tagOrder = normalizeTagArray(res.data.data.tagOrder);
+          }
+          if (options?.notifySuccess) {
+            showNotify({ type: "success", title: t("tagManage.notify.sortSucceed") });
+          }
+          return true;
+        }
+
+        this.tagOrder = previousOrder;
+        showNotify({
+          title: getSettingsErrorMessage(res?.data) || t("tagManage.notify.sortFailed"),
+          type: "danger",
+        });
+        return false;
+      } catch (error) {
+        this.tagOrder = previousOrder;
+        showNotify({
+          title: t("tagManage.notify.sortFailed"),
+          type: "danger",
+        });
+        return false;
+      }
     },
     async changeTheme(data: SettingsPostData) {
       Toast.loading("切换主题中...", { cover: true, id: "theme__loading" });

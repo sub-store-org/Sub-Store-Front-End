@@ -196,20 +196,35 @@
       :title="$t(`themeSettingPage.themePicker.title`)" :cancel-text="$t(`themeSettingPage.themePicker.cancel`)"
       :ok-text="$t(`themeSettingPage.themePicker.confirm`)" @confirm="confirm" />
     <nut-cell-group>
+      <nut-cell
+        class="cell-item"
+        :title="$t(`tagManage.title`)"
+        :desc="tagSummaryDesc"
+        @click="tagManagerVisible = true"
+        is-link
+      />
+    </nut-cell-group>
+
+    <nut-cell-group>
       <nut-cell :title="$t(`moreSettingPage.clearFrontEndData.label`)" class="change-themes"
         @click.stop="clearFrontEndData" is-link></nut-cell>
       <nut-cell :title="$t(`moreSettingPage.clearData.label`)" class="change-themes" @click.stop="clearData"
         is-link></nut-cell>
     </nut-cell-group>
 
+    <TagManagerPopup v-model:visible="tagManagerVisible" />
   </div>
 </template>
 
 <script lang="ts" setup>
   import DesktopPicker from '@/components/DesktopPicker.vue';
+  import TagManagerPopup from '@/components/TagManagerPopup.vue';
   import { initStores } from "@/utils/initApp";
   import { Dialog, Toast } from '@nutui/nutui';
   import { useSettingsStore } from '@/store/settings';
+  import { useSubsStore } from '@/store/subs';
+  import { useArtifactsStore } from '@/store/artifacts';
+  import { buildTagSummaries } from '@/utils/tags';
   import { storeToRefs } from 'pinia';
   import { useGlobalStore } from '@/store/global';
   import { useThemes } from '@/hooks/useThemes';
@@ -223,7 +238,10 @@
 
   const { t } = useI18n();
   const settingsStore = useSettingsStore();
+  const subsStore = useSubsStore();
+  const artifactsStore = useArtifactsStore();
   const globalStore = useGlobalStore();
+  const tagManagerVisible = ref(false);
   const {
     // env,
     // isSimpleMode,
@@ -283,6 +301,19 @@
   const showEditorGroupingModePicker = ref(false);
   const shareBtnVisible = computed(() => {
     return env.value?.feature?.share;
+  });
+  const tagSummaryDesc = computed(() => {
+    const count = buildTagSummaries({
+      subs: subsStore.subs,
+      collections: subsStore.collections,
+      shares: subsStore.shares,
+      files: subsStore.files,
+      artifacts: artifactsStore.artifacts,
+      tagOrder: settingsStore.tagOrder || [],
+      customTags: settingsStore.customTags || [],
+      includeShares: Boolean(shareBtnVisible.value),
+    }).length;
+    return t("tagManage.settingDesc", { count });
   });
   const subProgressStyleName = computed(() => {
     return t(`moreSettingPage.subProgress.${subProgressStyleValue.value}`)

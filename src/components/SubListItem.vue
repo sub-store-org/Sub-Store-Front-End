@@ -395,7 +395,7 @@ const displayName =
   props[props.type].displayName || props[props.type]["display-name"] || props[props.type].name;
 
 const name = props[props.type].name;
-const tag = props[props.type].tag;
+const tag = computed(() => props[props.type]?.tag || []);
 const remark = props[props.type].remark;
 const remarkText = computed(() => {
   if (remark) {

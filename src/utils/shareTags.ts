@@ -38,6 +38,7 @@ export const stringifyTagInput = (value: unknown): string => {
 export const buildShareTagOptions = (
   shares: TaggableItem[],
   labels: { all: string; untagged: string },
+  tagOrder: string[] = [],
 ): TagOption[] => {
   const tags = new Set<string>();
   let hasUntagged = false;
@@ -58,9 +59,24 @@ export const buildShareTagOptions = (
     return [{ label: labels.all, value: ALL_SHARE_TAG }];
   }
 
+  const normalizedOrder = normalizeTagArray(tagOrder);
+  const orderIndex = new Map<string, number>();
+  normalizedOrder.forEach((tag, index) => {
+    orderIndex.set(tag, index);
+  });
+
+  const orderedTags = Array.from(tags).sort((a, b) => {
+    const indexA = orderIndex.has(a) ? orderIndex.get(a)! : Number.POSITIVE_INFINITY;
+    const indexB = orderIndex.has(b) ? orderIndex.get(b)! : Number.POSITIVE_INFINITY;
+    if (indexA !== indexB) {
+      return indexA - indexB;
+    }
+    return 0;
+  });
+
   const options: TagOption[] = [
     { label: labels.all, value: ALL_SHARE_TAG },
-    ...Array.from(tags).map((tag) => ({ label: tag, value: tag })),
+    ...orderedTags.map((tag) => ({ label: tag, value: tag })),
   ];
 
   if (hasUntagged) {

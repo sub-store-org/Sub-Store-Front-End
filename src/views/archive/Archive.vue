@@ -536,7 +536,7 @@ const { effectiveListViewMode } = useListViewMode();
 const { entries, hasEntries } = storeToRefs(archiveStore);
 const { bottomSafeArea } = storeToRefs(globalStore);
 const { navBartop, navBarHeight } = storeToRefs(systemStore);
-const { appearanceSetting } = storeToRefs(settingsStore);
+const { appearanceSetting, tagOrder } = storeToRefs(settingsStore);
 const isDualColumnMode = computed(() => {
   return effectiveListViewMode.value === 'dual-column';
 });
@@ -566,10 +566,14 @@ const tagNavBarHeight = computed(() => {
   return navBarHeight.value;
 });
 const tagOptions = computed(() => {
-  const options = buildArchiveTagOptions(entries.value, {
-    all: t('specificWord.all'),
-    untagged: t('specificWord.untagged'),
-  });
+  const options = buildArchiveTagOptions(
+    entries.value,
+    {
+      all: t('specificWord.all'),
+      untagged: t('specificWord.untagged'),
+    },
+    tagOrder.value || [],
+  );
   const resolvedTag = resolveArchiveTagFilter(tag.value, options);
 
   if (resolvedTag !== tag.value) {

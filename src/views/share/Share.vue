@@ -92,6 +92,13 @@
         >
           {{ item.label }}
         </span>
+        <span
+          class="tag tag-manage-btn"
+          :title="$t('tagManage.title')"
+          @click="tagManagerVisible = true"
+        >
+          <font-awesome-icon icon="fa-solid fa-sliders" />
+        </span>
       </div>
       <div
         v-if="hasShares"
@@ -432,6 +439,11 @@
         {{ $t(`sharePage.selectMode.delete`) }}
       </nut-button>
     </div>
+    <TagManagerPopup
+      v-model:visible="tagManagerVisible"
+      default-module="share"
+      @mutated="handleTagsMutated"
+    />
   </div>
 </template>
 
@@ -442,6 +454,7 @@ import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import draggable from "vuedraggable";
 import ShareListItem from "@/components/ShareListItem.vue";
+import TagManagerPopup from "@/components/TagManagerPopup.vue";
 import { useShareApi } from "@/api/share";
 import { useBackend } from "@/hooks/useBackend";
 import { useFilteredDraggableList } from "@/hooks/useFilteredDraggableList";
@@ -466,6 +479,10 @@ import {
 import { initStores } from "@/utils/initApp";
 import { isMobile } from "@/utils/isMobile";
 import { openManagedDeleteDialog } from "@/utils/archive";
+import {
+  resolveFilterTagAfterMutation,
+  type TagMutationEvent,
+} from "@/utils/tags";
 
 type ShareGroupKey = "sub" | "col" | "file";
 
@@ -490,7 +507,8 @@ const globalStore = useGlobalStore();
 const systemStore = useSystemStore();
 const settingsStore = useSettingsStore();
 const listSearchStore = useListSearchStore();
-const { appearanceSetting } = storeToRefs(settingsStore);
+const { appearanceSetting, tagOrder } = storeToRefs(settingsStore);
+const tagManagerVisible = ref(false);
 const { effectiveListViewMode } = useListViewMode();
 const isDualColumnMode = computed(() => {
   return effectiveListViewMode.value === "dual-column";
@@ -573,10 +591,14 @@ const tagNavBarHeight = computed(() => {
   return navBarHeight.value;
 });
 const tagOptions = computed(() => {
-  const options = buildShareTagOptions(shares.value, {
-    all: t("specificWord.all"),
-    untagged: t("specificWord.untagged"),
-  });
+  const options = buildShareTagOptions(
+    shares.value,
+    {
+      all: t("specificWord.all"),
+      untagged: t("specificWord.untagged"),
+    },
+    tagOrder.value || [],
+  );
   const resolvedTag = resolveShareTagFilter(tag.value, options);
   if (resolvedTag !== tag.value) {
     tag.value = resolvedTag;
@@ -586,6 +608,12 @@ const tagOptions = computed(() => {
   }
   return options;
 });
+const handleTagsMutated = (event: TagMutationEvent) => {
+  const nextTag = resolveFilterTagAfterMutation(tag.value, "share", event);
+  if (nextTag !== tag.value) {
+    setTag(nextTag);
+  }
+};
 const showTagBar = computed(() => {
   return tagOptions.value.length > 0;
 });
@@ -1144,6 +1172,16 @@ const confirmDeleteSelectedShares = () => {
     .current {
       border-bottom: 1px solid var(--primary-color);
       color: var(--primary-color);
+    }
+
+    .tag-manage-btn {
+      display: inline-flex;
+      align-items: center;
+      color: var(--comment-text-color);
+
+      &:hover {
+        color: var(--primary-color);
+      }
     }
   }
 }

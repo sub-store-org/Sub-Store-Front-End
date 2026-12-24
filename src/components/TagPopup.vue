@@ -17,7 +17,7 @@
     round
     @close="close"
   >
-    <div class="popup-title">{{ t('subPage.tag.addTagTitle') }}</div>
+    <div class="popup-title">{{ t("subPage.tag.addTagTitle") }}</div>
     <div class="popup-header">
       <div class="tag-input">
         <nut-input
@@ -30,67 +30,146 @@
           @clear="clearSearch"
         />
       </div>
+      <button
+        type="button"
+        class="manage-entry-btn"
+        @click="openTagManager"
+      >
+        <font-awesome-icon icon="fa-solid fa-sliders" />
+        <span>{{ t("tagManage.entryBtn") }}</span>
+      </button>
     </div>
+
     <div class="popup-main">
       <div class="tag-list">
         <draggable
-          :list="allTagsList"
+          v-if="!keyword"
+          v-model="allTags"
+          class="tag-draggable-wrap"
           :sort="true"
-          item-key="label"
+          item-key="value"
           animation="300"
           :scroll-sensitivity="200"
           :force-fallback="true"
           :scroll-speed="8"
           :scroll="true"
-          @start="onStartDrag"
-          @end="onEndDrag"
         >
           <template #item="{ element }">
             <nut-tag
-              :key="element.label"
-              :class="{ 'active': element.isActive }"
+              :key="element.value"
+              :class="{ active: element.isActive }"
               @click="handleTagItem(element)"
-            >{{ element.label }}</nut-tag>
+            >
+              {{ element.label }}
+            </nut-tag>
           </template>
         </draggable>
+
+        <div v-else class="tag-draggable-wrap">
+          <nut-tag
+            v-for="element in filteredCurrentTags"
+            :key="element.value"
+            :class="{ active: element.isActive }"
+            @click="handleTagItem(element)"
+          >
+            {{ element.label }}
+          </nut-tag>
+        </div>
+
         <!-- 新建标签 -->
         <div class="add-tag-box">
-        <nut-input
-          v-if="isAddTag"
-          class="add-tag-input"
-          v-model.trim="addTagValue"
-          :placeholder="t('subPage.tag.tagPlaceholder')"
-          :autofocus="true"
-          max-length="30"
-          type="text"
-          input-align="left"
-          :border="false"
-          @blur="saveTag"
-          closeable
-        />
-        <nut-tag v-else class="add-tag" @click="addTag">{{ t('subPage.tag.addTagBtn') }}</nut-tag>
+          <nut-input
+            v-if="isAddTag"
+            class="add-tag-input"
+            v-model.trim="addTagValue"
+            :placeholder="t('subPage.tag.tagPlaceholder')"
+            :autofocus="true"
+            max-length="30"
+            type="text"
+            input-align="left"
+            :border="false"
+            @blur="saveTag"
+            @keyup.enter="saveTag"
+            closeable
+          />
+          <nut-tag v-else class="add-tag" @click="addTag">
+            {{ t("subPage.tag.addTagBtn") }}
+          </nut-tag>
+        </div>
+      </div>
+
+      <!-- 跨模块标签复用 -->
+      <div v-if="showOtherModules && filteredOtherTags.length > 0" class="other-tags-section">
+        <div class="other-tags-header">
+          <span class="other-tags-title">{{ t("subPage.tag.otherModulesTitle") }}</span>
+          <span class="other-tags-tip">{{ t("subPage.tag.otherModulesTip") }}</span>
+        </div>
+        <div class="other-tags-list">
+          <nut-tag
+            v-for="element in filteredOtherTags"
+            :key="element.value"
+            class="other-module-tag"
+            :class="{ active: element.isActive }"
+            @click="handleOtherTagItem(element)"
+          >
+            <span>{{ element.label }}</span>
+            <span class="other-module-source">
+              {{ formatModuleSources(element.modules) }}
+            </span>
+          </nut-tag>
         </div>
       </div>
     </div>
   </nut-popup>
+
+  <TagManagerPopup
+    v-model:visible="tagManagerVisible"
+    :default-module="currentModule"
+    @mutated="handleTagsMutated"
+  />
 </template>
 
 <script setup lang="ts">
-import { ref, watch, computed, onMounted } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { useSubsStore } from "@/store/subs";
-import { useArtifactsStore } from "@/store/artifacts";
-import { normalizeTagArray } from "@/utils/shareTags";
+import { useI18n } from "vue-i18n";
 import draggable from "vuedraggable";
 
-import { useI18n } from "vue-i18n";
+import TagManagerPopup from "@/components/TagManagerPopup.vue";
+import { useBackend } from "@/hooks/useBackend";
+import { useArtifactsStore } from "@/store/artifacts";
+import { useSettingsStore } from "@/store/settings";
+import { useSubsStore } from "@/store/subs";
+import { normalizeTagArray } from "@/utils/shareTags";
+import {
+  collectCrossModuleTags,
+  type TagModuleKey,
+  type TagMutationEvent,
+} from "@/utils/tags";
+
+interface CurrentTagItem {
+  label: string;
+  value: string;
+  isActive: boolean;
+}
+
+interface OtherTagItem {
+  label: string;
+  value: string;
+  modules: TagModuleKey[];
+  isActive: boolean;
+}
 
 const { t } = useI18n();
+const { env } = useBackend();
 const subsStore = useSubsStore();
 const artifactsStore = useArtifactsStore();
-const { hasSubs, hasCollections, subs, collections, hasFiles, files, shares } = storeToRefs(subsStore);
+const settingsStore = useSettingsStore();
+
+const { subs, collections, files, shares } = storeToRefs(subsStore);
 const { artifacts } = storeToRefs(artifactsStore);
-const hasUntagged = ref(false);
+const { tagOrder, customTags } = storeToRefs(settingsStore);
+
 const props = defineProps({
   visible: {
     type: Boolean,
@@ -98,171 +177,216 @@ const props = defineProps({
   },
   currentTag: {
     type: String,
-    default: '',
+    default: "",
   },
   type: {
     type: String,
-    default: 'subCol',
+    default: "subCol",
+  },
+  showOtherModules: {
+    type: Boolean,
+    default: true,
   },
 });
+
+const emit = defineEmits(["update:visible", "setTag"]);
+
 const isVisible = ref(props.visible);
 const keyword = ref("");
 const isAddTag = ref(false);
-const addTagValue = ref('');
-//拖拽开始的事件
-const onStartDrag = () => {
-  console.log("开始拖拽");
+const addTagValue = ref("");
+const tagManagerVisible = ref(false);
+const allTags = ref<CurrentTagItem[]>([]);
+const otherTags = ref<OtherTagItem[]>([]);
+
+const currentModule = computed<TagModuleKey>(() => {
+  if (
+    props.type === "share" ||
+    props.type === "file" ||
+    props.type === "artifact"
+  ) {
+    return props.type;
+  }
+  return "subCol";
+});
+
+const includeShares = computed(() => {
+  return Boolean(env.value?.feature?.share) || shares.value.length > 0;
+});
+
+const filteredCurrentTags = computed(() => {
+  const query = keyword.value.trim().toLowerCase();
+  if (!query) {
+    return allTags.value;
+  }
+  return allTags.value.filter((item) =>
+    item.label.toLowerCase().includes(query),
+  );
+});
+
+const filteredOtherTags = computed(() => {
+  const query = keyword.value.trim().toLowerCase();
+  if (!query) {
+    return otherTags.value;
+  }
+  return otherTags.value.filter((item) =>
+    item.label.toLowerCase().includes(query),
+  );
+});
+
+const getSelectedTagValues = () => {
+  return normalizeTagArray([
+    ...allTags.value.filter((item) => item.isActive).map((item) => item.value),
+    ...otherTags.value.filter((item) => item.isActive).map((item) => item.value),
+  ]);
 };
 
-//拖拽结束的事件
-const onEndDrag = () => {
-  console.log("结束拖拽");
+const loadTags = (selectedOverride?: string[]) => {
+  const activeTagList =
+    selectedOverride ?? normalizeTagArray(props.currentTag);
+  const activeSet = new Set(activeTagList);
+
+  const { currentTags, otherTags: crossModuleTags } = collectCrossModuleTags({
+    currentModule: currentModule.value,
+    subs: subs.value,
+    collections: collections.value,
+    shares: shares.value,
+    files: files.value,
+    artifacts: artifacts.value,
+    tagOrder: tagOrder.value || [],
+    customTags: customTags.value || [],
+    includeShares: includeShares.value,
+    includeOtherModules: props.showOtherModules,
+  });
+
+  // Preserve the current item's real saved tag order first,
+  // then show remaining unselected tags from this module in global tagOrder.
+  const unselectedCurrentTags = currentTags.filter((tag) => !activeSet.has(tag));
+  const orderedCurrentNames = [...activeTagList, ...unselectedCurrentTags];
+
+  allTags.value = orderedCurrentNames.map((name) => ({
+    label: name,
+    value: name,
+    isActive: activeSet.has(name),
+  }));
+
+  otherTags.value = crossModuleTags
+    .filter((item) => !activeSet.has(item.value))
+    .map((item) => ({
+      label: item.label,
+      value: item.value,
+      modules: item.modules,
+      isActive: false,
+    }));
 };
+
 watch(
   () => props.visible,
   (newValue) => {
     isVisible.value = newValue;
-    console.log("newValue", newValue);
     if (newValue) {
-      getTags();
+      keyword.value = "";
+      isAddTag.value = false;
+      loadTags();
     }
   },
 );
+
+watch(
+  [tagOrder, customTags],
+  () => {
+    if (isVisible.value) {
+      loadTags(getSelectedTagValues());
+    }
+  },
+  { deep: true },
+);
+
 const clearSearch = () => {
   keyword.value = "";
-}
-const getTag = () => {
-  return localStorage.getItem('sub-tag') || 'all';
-}
-const tag = ref(getTag());
-const allTags = ref([]);
-const allTagsList = computed(() => {
-  if (!keyword.value) {
-    return allTags.value
-  }
-  return allTags.value.filter(i => i.label.indexOf(keyword.value) !== -1)
-})
-const getTags = () => {
-  hasUntagged.value = false;
-  if(props.type === 'file' && !hasFiles.value) {
-    allTags.value = []
-    return []
-  }
-  if(props.type === 'artifact' && artifacts.value.length === 0) {
-    allTags.value = []
-    return []
-  }
-  if(props.type === 'share' && shares.value.length === 0) {
-    allTags.value = []
-    return []
-  }
-  if(props.type === 'subCol' && !hasSubs.value && !hasCollections.value) {
-    allTags.value = []
-    return []
-  }
-  const set = new Set()
-  if (props.type === 'subCol') {
-    // 从 subs 和 collections 中获取所有的 tag, 去重
-    subs.value.forEach(sub => {
-      if (Array.isArray(sub.tag) && sub.tag.length > 0) {
-        sub.tag.forEach(i => {
-          set.add(i)
-        });
-      } else {
-        hasUntagged.value = true
-      }
-    })
-    collections.value.forEach(col => {
-      if (Array.isArray(col.tag) && col.tag.length > 0) {
-        col.tag.forEach(i => {
-          set.add(i)
-        });
-      } else {
-        hasUntagged.value = true
-      }
-    })
-  } else if (props.type === 'file') {
-    files.value.forEach(file => {
-      if (Array.isArray(file.tag) && file.tag.length > 0) {
-        file.tag.forEach(i => {
-          set.add(i)
-        });
-      } else {
-        hasUntagged.value = true
-      }
-    })
-  } else if (props.type === 'artifact') {
-    artifacts.value.forEach(artifact => {
-      if (Array.isArray(artifact.tag) && artifact.tag.length > 0) {
-        artifact.tag.forEach(i => {
-          set.add(i)
-        });
-      } else {
-        hasUntagged.value = true
-      }
-    })
-  } else if (props.type === 'share') {
-    shares.value.forEach(share => {
-      const tags = normalizeTagArray(share.tag)
-      if (tags.length > 0) {
-        tags.forEach(i => {
-          set.add(i)
-        });
-      } else {
-        hasUntagged.value = true
-      }
-    })
-  }
-
-  let tags: any[] = Array.from(set)
-  if(tags.length === 0) {
-    allTags.value = []
-    return []
-  }
-  tags = tags.map(i => ({ label: i, value: i }));
-  
-  let result = [...tags]
-  // if(hasUntagged.value) result.push({ label: t("specificWord.untagged"), value: "untagged" })
-  if (!result.find(i => i.value === tag.value)) {
-    tag.value = 'all'
-  }
-  // 判断是否包含传入的tags，增加isActive样式
-  const currentTagList = normalizeTagArray(props.currentTag)
-  result.forEach(i => {
-    i.isActive = currentTagList.includes(i.value)
-  })
-  allTags.value = result
 };
 
 const addTag = () => {
-  addTagValue.value = ''
-  isAddTag.value = true
-}
+  addTagValue.value = "";
+  isAddTag.value = true;
+};
+
 const saveTag = () => {
-  if(!addTagValue.value) {
-    isAddTag.value = false
-    return
+  const newTags = normalizeTagArray(addTagValue.value);
+  if (newTags.length === 0) {
+    isAddTag.value = false;
+    return;
   }
-  // 如果新增标签和已有标签一样，则不添加，并且选中已有标签
-  if (allTags.value.find(i => i.value === addTagValue.value)) {
-    const index = allTags.value.findIndex(i => i.value === addTagValue.value)
-    allTags.value[index].isActive = true
-    isAddTag.value = false
-    return
+
+  newTags.forEach((tagName) => {
+    const existingCurrent = allTags.value.find((i) => i.value === tagName);
+    if (existingCurrent) {
+      existingCurrent.isActive = true;
+      return;
+    }
+
+    const existingOther = otherTags.value.find((i) => i.value === tagName);
+    if (existingOther) {
+      existingOther.isActive = true;
+      return;
+    }
+
+    allTags.value.push({
+      label: tagName,
+      value: tagName,
+      isActive: true,
+    });
+  });
+
+  addTagValue.value = "";
+  isAddTag.value = false;
+};
+
+const handleTagItem = (item: CurrentTagItem) => {
+  const target = allTags.value.find((i) => i.value === item.value);
+  if (target) {
+    target.isActive = !target.isActive;
   }
-  allTags.value.push({label: addTagValue.value, value: addTagValue.value, isActive: true})
-  isAddTag.value = false
-}
-const handleTagItem = (item) => {
-  const index = allTags.value.findIndex(i => i.value === item.value)
-  allTags.value[index].isActive = !allTags.value[index].isActive
-}
+};
+
+const handleOtherTagItem = (item: OtherTagItem) => {
+  const target = otherTags.value.find((i) => i.value === item.value);
+  if (target) {
+    target.isActive = !target.isActive;
+  }
+};
+
+const formatModuleSources = (modules: TagModuleKey[]) => {
+  return modules.map((mod) => t(`tagManage.modules.${mod}`)).join("/");
+};
+
+const openTagManager = () => {
+  tagManagerVisible.value = true;
+};
+
+const handleTagsMutated = (event: TagMutationEvent) => {
+  let selected = getSelectedTagValues();
+  if (event.modules.includes(currentModule.value)) {
+    if (event.action === "rename" && event.from && event.to) {
+      selected = normalizeTagArray(
+        selected.map((tag) => (tag === event.from ? event.to! : tag)),
+      );
+    } else if (event.action === "merge" && event.sources && event.target) {
+      selected = normalizeTagArray(
+        selected.map((tag) =>
+          event.sources!.includes(tag) ? event.target! : tag,
+        ),
+      );
+    } else if (event.action === "delete" && event.tags) {
+      selected = selected.filter((tag) => !event.tags!.includes(tag));
+    }
+  }
+  loadTags(selected);
+};
 
 onMounted(() => {
-  getTags();
-})
-
-const emit = defineEmits(["update:visible", "setTag"]);
+  loadTags();
+});
 
 const show = () => {
   isVisible.value = true;
@@ -270,16 +394,17 @@ const show = () => {
 };
 
 const close = () => {
-  const selectedTags = allTags.value.filter(i => i.isActive).map(i => i.value).join(',')
+  const selectedTags = getSelectedTagValues().join(",");
   emit("setTag", selectedTags);
-  isAddTag.value = false
+  isAddTag.value = false;
   hide();
-}
+};
+
 const hide = () => {
   isVisible.value = false;
   emit("update:visible", false);
 };
-// 暴露方法给父组件
+
 defineExpose({ show, close });
 </script>
 
@@ -299,22 +424,46 @@ defineExpose({ show, close });
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
     .tag-input {
-      width: 100%;
+      flex: 1;
+      min-width: 0;
       .nut-input {
         background: var(--background-color);
       }
     }
+    .manage-entry-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--divider-color);
+      background: var(--card-color);
+      color: var(--second-text-color);
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+
+      &:hover {
+        border-color: var(--primary-color);
+        color: var(--primary-color);
+      }
+    }
   }
   .popup-main {
-    padding: 0 10px;
+    padding: 0 10px 24px;
+    max-height: calc(100% - 92px);
+    overflow-y: auto;
+
     .tag-list {
-      padding-top: 20px;
+      padding-top: 14px;
       display: flex;
       align-items: center;
       flex-wrap: wrap;
       gap: 10px;
-      >div {
+      .tag-draggable-wrap {
         display: flex;
         align-items: center;
         flex-wrap: wrap;
@@ -324,14 +473,13 @@ defineExpose({ show, close });
         padding: 4px 10px;
         text-align: center;
         font-size: 14px;
-
+        cursor: pointer;
         color: var(--primary-text-color);
 
         &.active {
           color: var(--primary-color);
           border: 1px solid var(--primary-color);
           background: var(--background-color);
-
         }
       }
       .add-tag-box {
@@ -342,15 +490,65 @@ defineExpose({ show, close });
           border: 1px dashed var(--primary-color);
           color: var(--primary-color);
           background: var(--background-color);
-
         }
         .add-tag-input {
           padding: 0;
           background: var(--background-color);
           display: flex;
           align-items: center;
-          .nut-input {
+        }
+      }
+    }
 
+    .other-tags-section {
+      margin-top: 22px;
+      padding-top: 14px;
+      border-top: 1px solid var(--divider-color);
+
+      .other-tags-header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 10px;
+
+        .other-tags-title {
+          font-size: 13px;
+          font-weight: 600;
+          color: var(--second-text-color);
+        }
+
+        .other-tags-tip {
+          font-size: 11px;
+          color: var(--comment-text-color);
+        }
+      }
+
+      .other-tags-list {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+
+        .other-module-tag {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          padding: 4px 10px;
+          font-size: 13px;
+          cursor: pointer;
+          color: var(--primary-text-color);
+
+          &.active {
+            color: var(--primary-color);
+            border: 1px solid var(--primary-color);
+            background: var(--background-color);
+          }
+
+          .other-module-source {
+            font-size: 11px;
+            opacity: 0.65;
           }
         }
       }

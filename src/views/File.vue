@@ -111,7 +111,10 @@
       <div v-if="tags && tags.length > 0" ref="radioWrapperRef" class="radio-wrapper" >
         <!-- <nut-radiogroup v-model="tag" direction="horizontal"> -->
           <!-- <nut-radio v-for="i in tags" shape="button" :label="String(i.value)">{{ i.label }}</nut-radio> -->
-          <span v-for="i in tags" class="tag" :class="{ 'current': i.value === tag }" @click="setTag(i.value)">{{ i.label }}</span>
+          <span v-for="i in tags" :key="i.value" class="tag" :class="{ 'current': i.value === tag }" @click="setTag(i.value)">{{ i.label }}</span>
+          <span class="tag tag-manage-btn" :title="$t('tagManage.title')" @click="tagManagerVisible = true">
+            <font-awesome-icon icon="fa-solid fa-sliders" />
+          </span>
         <!-- </nut-radiogroup> -->
       </div>
       <div class="subs-list-container" :style="{ paddingTop: `${radioWrapperHeight}px` }">
@@ -195,6 +198,11 @@
         <font-awesome-icon icon="fa-solid fa-arrow-up-right-from-square" />
       </a> -->
     </div>
+    <TagManagerPopup
+      v-model:visible="tagManagerVisible"
+      default-module="file"
+      @mutated="handleTagsMutated"
+    />
   </div>
 </template>
 
@@ -224,6 +232,12 @@ import { useTagBarHeight } from "@/hooks/useTagBarHeight";
 import { isMobile } from "@/utils/isMobile";
 import { getShareCreatePath } from "@/utils/share";
 import { listItemMatchesSearch, shouldSearchListRemark } from "@/utils/listSearch";
+import TagManagerPopup from "@/components/TagManagerPopup.vue";
+import {
+  resolveFilterTagAfterMutation,
+  sortTagsByOrder,
+  type TagMutationEvent,
+} from "@/utils/tags";
 
 import { useRouter } from "vue-router";
 const router = useRouter();
@@ -260,7 +274,8 @@ const globalStore = useGlobalStore();
 const systemStore = useSystemStore();
 const settingsStore = useSettingsStore();
 const listSearchStore = useListSearchStore();
-const { appearanceSetting } = storeToRefs(settingsStore);
+const { appearanceSetting, tagOrder } = storeToRefs(settingsStore);
+const tagManagerVisible = ref(false);
 const { effectiveListViewMode } = useListViewMode();
 const { navBarHeight } = storeToRefs(systemStore);
 const { hasFiles, files } = storeToRefs(subsStore);
@@ -285,7 +300,8 @@ const getTag = () => {
 const tag = ref(getTag());
 const tags = computed(() => {
   if(!hasFiles.value) return [];
-  const set = new Set();
+  let untagged = false;
+  const set = new Set<string>();
   files.value.forEach(sub => {
     
     if (Array.isArray(sub.tag) && sub.tag.length > 0) {
@@ -293,22 +309,28 @@ const tags = computed(() => {
         set.add(i);
       });
     } else {
-      hasUntagged.value = true;
+      untagged = true;
     }
   });
 
-  let tags: any[] = Array.from(set);
-  // if(tags.length === 0) return [];
-  tags = tags.map(i => ({ label: i, value: i }));
+  hasUntagged.value = untagged;
+  const sortedCustomTags = sortTagsByOrder(Array.from(set), tagOrder.value || []);
+  const customTagOptions = sortedCustomTags.map(i => ({ label: i, value: i }));
   
-  const result = [{ label: t("specificWord.all"), value: "all" }, ...tags];
-  if(tags.length > 0 && hasUntagged.value) result.push({ label: t("specificWord.untagged"), value: "untagged" });
+  const result = [{ label: t("specificWord.all"), value: "all" }, ...customTagOptions];
+  if(customTagOptions.length > 0 && untagged) result.push({ label: t("specificWord.untagged"), value: "untagged" });
 
   if (!result.find(i => i.value === tag.value)) {
     tag.value = 'all';
   }
   return result;
 });
+const handleTagsMutated = (event: TagMutationEvent) => {
+  const nextTag = resolveFilterTagAfterMutation(tag.value, "file", event);
+  if (nextTag !== tag.value) {
+    setTag(nextTag);
+  }
+};
 const { tagBarRef: radioWrapperRef, tagBarHeight: radioWrapperHeight } = useTagBarHeight([
   tag,
   () => tags.value,
@@ -695,6 +717,14 @@ const filteredFiles = useFilteredDraggableList(files, shouldShowElement);
     .current {
       border-bottom: 1px solid var(--primary-color);
       color: var(--primary-color);
+    }
+    .tag-manage-btn {
+      display: inline-flex;
+      align-items: center;
+      color: var(--comment-text-color);
+      &:hover {
+        color: var(--primary-color);
+      }
     }
   }
 }

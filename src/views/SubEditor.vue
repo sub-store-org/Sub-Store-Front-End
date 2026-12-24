@@ -605,6 +605,7 @@
     v-model:visible="tagPopupVisible"
     ref="tagPopupRef"
     :currentTag="currentTag"
+    :show-other-modules="tagType !== 'linkTag'"
     @setTag="setTagValue">
   </tag-popup>
 </template>
@@ -621,6 +622,7 @@ import { useSettingsStore } from '@/store/settings';
 import { useSubsStore } from "@/store/subs";
 import { useSystemStore } from "@/store/system";
 import { addItem, deleteItem, toggleItem } from "@/utils/actionsOperate";
+import { sortTagsByOrder } from "@/utils/tags";
 import { actionsToProcess } from "@/utils/actionsToPorcess";
 import {
   getEditorFoldState,
@@ -841,22 +843,22 @@ type SubSelectRow = [string, string, string | undefined, string[] | undefined, b
   const hasUntagged = ref(false);
   const tags = computed(() => {
     if(!subsStore.subs || subsStore.subs.length === 0) return []
-    const set = new Set()
+    let untagged = false
+    const set = new Set<string>()
     subsStore.subs.forEach(sub => {
       if (Array.isArray(sub.tag) && sub.tag.length > 0) {
         sub.tag.forEach(i => {
           set.add(i)
         });
       } else {
-        hasUntagged.value = true
+        untagged = true
       }
     })
 
-    let tags: any[] = Array.from(set)
-    // if(tags.length === 0) return []
-    tags = tags.map(i => ({ label: i, value: i }));
-    const result = [{ label: t("specificWord.all"), value: "all" }, ...tags]
-    if(hasUntagged.value) result.push({ label: t("specificWord.untagged"), value: "untagged" })
+    hasUntagged.value = untagged
+    const customTags = sortTagsByOrder(Array.from(set), settingsStore.tagOrder || []).map(i => ({ label: i, value: i }));
+    const result = [{ label: t("specificWord.all"), value: "all" }, ...customTags]
+    if(untagged) result.push({ label: t("specificWord.untagged"), value: "untagged" })
     return result
   });
   const tag = ref('all');

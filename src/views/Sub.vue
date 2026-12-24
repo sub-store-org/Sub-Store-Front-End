@@ -108,7 +108,10 @@
       <div v-if="tags && tags.length > 0" ref="radioWrapperRef" class="radio-wrapper" >
         <!-- <nut-radiogroup v-model="tag" direction="horizontal"> -->
           <!-- <nut-radio v-for="i in tags" shape="button" :label="String(i.value)">{{ i.label }}</nut-radio> -->
-          <span v-for="i in tags" class="tag" :class="{ 'current': i.value === tag }" @click="setTag(i.value)">{{ i.label }}</span>
+          <span v-for="i in tags" :key="i.value" class="tag" :class="{ 'current': i.value === tag }" @click="setTag(i.value)">{{ i.label }}</span>
+          <span class="tag tag-manage-btn" :title="$t('tagManage.title')" @click="tagManagerVisible = true">
+            <font-awesome-icon icon="fa-solid fa-sliders" />
+          </span>
         <!-- </nut-radiogroup> -->
       </div>
       <div class="subs-list-container" :style="{ paddingTop: `${radioWrapperHeight}px` }">
@@ -245,6 +248,11 @@
         <font-awesome-icon icon="fa-solid fa-arrow-up-right-from-square" />
       </a> -->
     </div>
+    <TagManagerPopup
+      v-model:visible="tagManagerVisible"
+      default-module="subCol"
+      @mutated="handleTagsMutated"
+    />
   </div>
 </template>
 
@@ -258,6 +266,7 @@ import draggable from "vuedraggable";
 
 import { useSubsApi } from "@/api/subs";
 import SubListItem from "@/components/SubListItem.vue";
+import TagManagerPopup from "@/components/TagManagerPopup.vue";
 import { useBackend } from "@/hooks/useBackend";
 import { useFilteredDraggableList } from "@/hooks/useFilteredDraggableList";
 import { useListViewMode } from "@/hooks/useListViewMode";
@@ -273,6 +282,11 @@ import { getShareCreatePath } from "@/utils/share";
 import { initStores } from "@/utils/initApp";
 import { listItemMatchesSearch, shouldSearchListRemark } from "@/utils/listSearch";
 import { isMobile } from "@/utils/isMobile";
+import {
+  resolveFilterTagAfterMutation,
+  sortTagsByOrder,
+  type TagMutationEvent,
+} from "@/utils/tags";
 const { env } = useBackend();
 const { showNotify } = useAppNotifyStore();
 const subsApi = useSubsApi();
@@ -291,7 +305,8 @@ const settingsStore = useSettingsStore();
 const listSearchStore = useListSearchStore();
 const router = useRouter();
 const { hasSubs, hasCollections, subs, collections } = storeToRefs(subsStore);
-const { appearanceSetting } = storeToRefs(settingsStore);
+const { appearanceSetting, tagOrder } = storeToRefs(settingsStore);
+const tagManagerVisible = ref(false);
 const { effectiveListViewMode } = useListViewMode();
 const {
   // isSimpleMode,
@@ -320,20 +335,23 @@ const getTag = () => {
 const tag = ref(getTag());
 const tags = computed(() => {
   if(!hasSubs.value && !hasCollections.value) return [];
+  let untagged = false;
+  let remote = false;
+  let local = false;
   // 从 subs 和 collections 中获取所有的 tag, 去重
-  const set = new Set();
+  const set = new Set<string>();
   subs.value.forEach(sub => {
     if(sub.source === 'remote') {
-      hasRemote.value = true;
+      remote = true;
     } else {
-      hasLocal.value = true;
+      local = true;
     }
     if (Array.isArray(sub.tag) && sub.tag.length > 0) {
       sub.tag.forEach(i => {
         set.add(i);
       });
     } else {
-      hasUntagged.value = true;
+      untagged = true;
     }
   });
   collections.value.forEach(col => {
@@ -342,24 +360,34 @@ const tags = computed(() => {
         set.add(i);
       });
     } else {
-      hasUntagged.value = true;
+      untagged = true;
     }
   });
 
-  let tags: any[] = Array.from(set);
-  if(tags.length === 0 && !hasRemote.value && !hasLocal.value) return [];
-  tags = tags.map(i => ({ label: i, value: i }));
+  hasUntagged.value = untagged;
+  hasRemote.value = remote;
+  hasLocal.value = local;
+
+  const sortedCustomTags = sortTagsByOrder(Array.from(set), tagOrder.value || []);
+  if(sortedCustomTags.length === 0 && !remote && !local) return [];
+  const customTagOptions = sortedCustomTags.map(i => ({ label: i, value: i }));
   
-  const result = [{ label: t("specificWord.all"), value: "all" }, ...tags];
-  if(hasRemote.value) result.push({ label: t("editorPage.subConfig.basic.source.remote"), value: "remote" });
-  if(hasLocal.value) result.push({ label: t("editorPage.subConfig.basic.source.local"), value: "local" });
-  if(tags.length > 0 && hasUntagged.value) result.push({ label: t("specificWord.untagged"), value: "untagged" });
+  const result = [{ label: t("specificWord.all"), value: "all" }, ...customTagOptions];
+  if(remote) result.push({ label: t("editorPage.subConfig.basic.source.remote"), value: "remote" });
+  if(local) result.push({ label: t("editorPage.subConfig.basic.source.local"), value: "local" });
+  if(customTagOptions.length > 0 && untagged) result.push({ label: t("specificWord.untagged"), value: "untagged" });
 
   if (!result.find(i => i.value === tag.value)) {
     tag.value = 'all';
   }
   return result;
 });
+const handleTagsMutated = (event: TagMutationEvent) => {
+  const nextTag = resolveFilterTagAfterMutation(tag.value, "subCol", event);
+  if (nextTag !== tag.value) {
+    setTag(nextTag);
+  }
+};
 const handleShare = (element, type) => {
   const shareType = type === "collection" ? "col" : "sub";
   router.push(getShareCreatePath(shareType, element.name));
@@ -825,6 +853,14 @@ const importTips = () => {
     .current {
       border-bottom: 1px solid var(--primary-color);
       color: var(--primary-color);
+    }
+    .tag-manage-btn {
+      display: inline-flex;
+      align-items: center;
+      color: var(--comment-text-color);
+      &:hover {
+        color: var(--primary-color);
+      }
     }
   }
   .subs-list-content {
