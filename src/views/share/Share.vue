@@ -469,20 +469,11 @@ import { useSubsStore } from "@/store/subs";
 import { useSystemStore } from "@/store/system";
 import { getShareCreatePath } from "@/utils/share";
 import { listItemMatchesSearch, shouldSearchListRemark } from "@/utils/listSearch";
-import {
-  ALL_SHARE_TAG,
-  buildShareTagOptions,
-  groupSharesByType,
-  resolveShareTagFilter,
-  shareMatchesTagFilter,
-} from "@/utils/shareTags";
+import { groupSharesByType } from "@/utils/shareTags";
 import { initStores } from "@/utils/initApp";
 import { isMobile } from "@/utils/isMobile";
 import { openManagedDeleteDialog } from "@/utils/archive";
-import {
-  resolveFilterTagAfterMutation,
-  type TagMutationEvent,
-} from "@/utils/tags";
+import { useTagFilter } from "@/hooks/useTagFilter";
 
 type ShareGroupKey = "sub" | "col" | "file";
 
@@ -507,7 +498,7 @@ const globalStore = useGlobalStore();
 const systemStore = useSystemStore();
 const settingsStore = useSettingsStore();
 const listSearchStore = useListSearchStore();
-const { appearanceSetting, tagOrder } = storeToRefs(settingsStore);
+const { appearanceSetting } = storeToRefs(settingsStore);
 const tagManagerVisible = ref(false);
 const { effectiveListViewMode } = useListViewMode();
 const isDualColumnMode = computed(() => {
@@ -583,37 +574,11 @@ const addShare = () => {
   router.push(getShareCreatePath());
 };
 
-const getTag = () => {
-  return localStorage.getItem("share-tag") || ALL_SHARE_TAG;
-};
-const tag = ref(getTag());
-const tagNavBarHeight = computed(() => {
-  return navBarHeight.value;
-});
-const tagOptions = computed(() => {
-  const options = buildShareTagOptions(
-    shares.value,
-    {
-      all: t("specificWord.all"),
-      untagged: t("specificWord.untagged"),
-    },
-    tagOrder.value || [],
-  );
-  const resolvedTag = resolveShareTagFilter(tag.value, options);
-  if (resolvedTag !== tag.value) {
-    tag.value = resolvedTag;
-    if (resolvedTag === ALL_SHARE_TAG) {
-      localStorage.removeItem("share-tag");
-    }
-  }
-  return options;
-});
-const handleTagsMutated = (event: TagMutationEvent) => {
-  const nextTag = resolveFilterTagAfterMutation(tag.value, "share", event);
-  if (nextTag !== tag.value) {
-    setTag(nextTag);
-  }
-};
+const tagNavBarHeight = computed(() => navBarHeight.value);
+const { tags: tagOptions, tag, setTag, handleTagsMutated, matches: shouldShowElementByTag } = useTagFilter(
+  "share",
+  () => shares.value,
+);
 const showTagBar = computed(() => {
   return tagOptions.value.length > 0;
 });
@@ -621,23 +586,8 @@ const { tagBarRef: radioWrapperRef, tagBarHeight: radioWrapperHeight } = useTagB
   tag,
   () => tagOptions.value,
 ]);
-const scrollToTop = () => {
-  window.scrollTo({
-    top: 0,
-    behavior: "smooth",
-  });
-};
-const setTag = (current: string) => {
-  tag.value = current;
-  if (current === ALL_SHARE_TAG) {
-    localStorage.removeItem("share-tag");
-  } else {
-    localStorage.setItem("share-tag", current);
-  }
-  scrollToTop();
-};
 const shouldShowShare = (share: Share) => {
-  return shareMatchesTagFilter(share, tag.value)
+  return shouldShowElementByTag(share)
     && listItemMatchesSearch(share, listSearchStore.normalizedQuery, {
       includeRemark: shouldSearchListRemark(appearanceSetting.value),
     });

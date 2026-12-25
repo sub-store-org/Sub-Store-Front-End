@@ -233,11 +233,7 @@ import { isMobile } from "@/utils/isMobile";
 import { getShareCreatePath } from "@/utils/share";
 import { listItemMatchesSearch, shouldSearchListRemark } from "@/utils/listSearch";
 import TagManagerPopup from "@/components/TagManagerPopup.vue";
-import {
-  resolveFilterTagAfterMutation,
-  sortTagsByOrder,
-  type TagMutationEvent,
-} from "@/utils/tags";
+import { useTagFilter } from "@/hooks/useTagFilter";
 
 import { useRouter } from "vue-router";
 const router = useRouter();
@@ -274,7 +270,7 @@ const globalStore = useGlobalStore();
 const systemStore = useSystemStore();
 const settingsStore = useSettingsStore();
 const listSearchStore = useListSearchStore();
-const { appearanceSetting, tagOrder } = storeToRefs(settingsStore);
+const { appearanceSetting } = storeToRefs(settingsStore);
 const tagManagerVisible = ref(false);
 const { effectiveListViewMode } = useListViewMode();
 const { navBarHeight } = storeToRefs(systemStore);
@@ -293,44 +289,10 @@ const isDualColumnMode = computed(() => {
 const touchStartY = ref(null);
 const touchStartX = ref(null);
 const sortFailed = ref(false);
-const hasUntagged = ref(false);
-const getTag = () => {
-    return localStorage.getItem('file-tag') || 'all';
-  };
-const tag = ref(getTag());
-const tags = computed(() => {
-  if(!hasFiles.value) return [];
-  let untagged = false;
-  const set = new Set<string>();
-  files.value.forEach(sub => {
-    
-    if (Array.isArray(sub.tag) && sub.tag.length > 0) {
-      sub.tag.forEach(i => {
-        set.add(i);
-      });
-    } else {
-      untagged = true;
-    }
-  });
-
-  hasUntagged.value = untagged;
-  const sortedCustomTags = sortTagsByOrder(Array.from(set), tagOrder.value || []);
-  const customTagOptions = sortedCustomTags.map(i => ({ label: i, value: i }));
-  
-  const result = [{ label: t("specificWord.all"), value: "all" }, ...customTagOptions];
-  if(customTagOptions.length > 0 && untagged) result.push({ label: t("specificWord.untagged"), value: "untagged" });
-
-  if (!result.find(i => i.value === tag.value)) {
-    tag.value = 'all';
-  }
-  return result;
-});
-const handleTagsMutated = (event: TagMutationEvent) => {
-  const nextTag = resolveFilterTagAfterMutation(tag.value, "file", event);
-  if (nextTag !== tag.value) {
-    setTag(nextTag);
-  }
-};
+const { tags, tag, setTag, handleTagsMutated, matches: shouldShowElementByTag } = useTagFilter(
+  "file",
+  () => files.value,
+);
 const { tagBarRef: radioWrapperRef, tagBarHeight: radioWrapperHeight } = useTagBarHeight([
   tag,
   () => tags.value,
@@ -473,30 +435,6 @@ const importTips = () => {
       closeOnPopstate: true,
       lockScroll: false,
     });
-};
-const scrollToTop = () => {
-  const scrollPosition = 0;
-  
-  window.scrollTo({
-    top: scrollPosition,
-    behavior: "smooth"
-  });
-};
-
-const setTag = (current) => {
-  tag.value = current;
-  if (current === 'all') {
-    localStorage.removeItem('file-tag');
-  } else {
-    localStorage.setItem('file-tag', current);
-  }
-  // 增加滚动到顶部
-  scrollToTop();
-};
-const shouldShowElementByTag = (element) => {
-  if(tag.value === 'all') return true;
-  if(tag.value === 'untagged') return !Array.isArray(element.tag) || element.tag.length === 0;
-  return element.tag?.includes(tag.value);
 };
 const shouldShowElement = (element) => {
   return shouldShowElementByTag(element)

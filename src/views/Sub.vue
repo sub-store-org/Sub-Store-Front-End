@@ -282,11 +282,8 @@ import { getShareCreatePath } from "@/utils/share";
 import { initStores } from "@/utils/initApp";
 import { listItemMatchesSearch, shouldSearchListRemark } from "@/utils/listSearch";
 import { isMobile } from "@/utils/isMobile";
-import {
-  resolveFilterTagAfterMutation,
-  sortTagsByOrder,
-  type TagMutationEvent,
-} from "@/utils/tags";
+import { legacyTagFilter } from "@/utils/shareTags";
+import { useTagFilter } from "@/hooks/useTagFilter";
 const { env } = useBackend();
 const { showNotify } = useAppNotifyStore();
 const subsApi = useSubsApi();
@@ -305,7 +302,7 @@ const settingsStore = useSettingsStore();
 const listSearchStore = useListSearchStore();
 const router = useRouter();
 const { hasSubs, hasCollections, subs, collections } = storeToRefs(subsStore);
-const { appearanceSetting, tagOrder } = storeToRefs(settingsStore);
+const { appearanceSetting } = storeToRefs(settingsStore);
 const tagManagerVisible = ref(false);
 const { effectiveListViewMode } = useListViewMode();
 const {
@@ -323,71 +320,13 @@ const swipeDisabled = ref(false);
 const touchStartY = ref(null);
 const touchStartX = ref(null);
 const sortFailed = ref(false);
-const hasUntagged = ref(false);
-const hasLocal = ref(false);
-const hasRemote = ref(false);
 const tagNavBarHeight = computed(() => {
   return navBarHeight.value;
 });
-const getTag = () => {
-    return localStorage.getItem('sub-tag') || 'all';
-  };
-const tag = ref(getTag());
-const tags = computed(() => {
-  if(!hasSubs.value && !hasCollections.value) return [];
-  let untagged = false;
-  let remote = false;
-  let local = false;
-  // 从 subs 和 collections 中获取所有的 tag, 去重
-  const set = new Set<string>();
-  subs.value.forEach(sub => {
-    if(sub.source === 'remote') {
-      remote = true;
-    } else {
-      local = true;
-    }
-    if (Array.isArray(sub.tag) && sub.tag.length > 0) {
-      sub.tag.forEach(i => {
-        set.add(i);
-      });
-    } else {
-      untagged = true;
-    }
-  });
-  collections.value.forEach(col => {
-    if (Array.isArray(col.tag) && col.tag.length > 0) {
-      col.tag.forEach(i => {
-        set.add(i);
-      });
-    } else {
-      untagged = true;
-    }
-  });
-
-  hasUntagged.value = untagged;
-  hasRemote.value = remote;
-  hasLocal.value = local;
-
-  const sortedCustomTags = sortTagsByOrder(Array.from(set), tagOrder.value || []);
-  if(sortedCustomTags.length === 0 && !remote && !local) return [];
-  const customTagOptions = sortedCustomTags.map(i => ({ label: i, value: i }));
-  
-  const result = [{ label: t("specificWord.all"), value: "all" }, ...customTagOptions];
-  if(remote) result.push({ label: t("editorPage.subConfig.basic.source.remote"), value: "remote" });
-  if(local) result.push({ label: t("editorPage.subConfig.basic.source.local"), value: "local" });
-  if(customTagOptions.length > 0 && untagged) result.push({ label: t("specificWord.untagged"), value: "untagged" });
-
-  if (!result.find(i => i.value === tag.value)) {
-    tag.value = 'all';
-  }
-  return result;
-});
-const handleTagsMutated = (event: TagMutationEvent) => {
-  const nextTag = resolveFilterTagAfterMutation(tag.value, "subCol", event);
-  if (nextTag !== tag.value) {
-    setTag(nextTag);
-  }
-};
+const { tags, tag, setTag, handleTagsMutated, matches: shouldShowElementByTag } = useTagFilter(
+  "subCol",
+  () => [...subs.value, ...collections.value],
+);
 const handleShare = (element, type) => {
   const shareType = type === "collection" ? "col" : "sub";
   router.push(getShareCreatePath(shareType, element.name));
@@ -511,12 +450,19 @@ const handleDragEnd = (dataValue: any) => {
   swipeDisabled.value = false;
 };
 function getFoldState() {
-  let states = {};
   try {
-    const raw = localStorage.getItem('sub-fold');
-    states = raw ? JSON.parse(raw) : {};
-  } catch (e) {}
-  return states;
+    const saved = localStorage.getItem("sub-fold:v2");
+    if (saved) return JSON.parse(saved);
+    const legacy = JSON.parse(localStorage.getItem("sub-fold") || "{}");
+    return Object.fromEntries(Object.entries(legacy).map(([type, states]) => [
+      type,
+      Object.fromEntries(Object.entries(states || {}).map(([key, value]) => [
+        legacyTagFilter(key, true), value,
+      ])),
+    ]));
+  } catch {
+    return {};
+  }
 }
 const fold = ref(getFoldState());
 const isFold = (type) => {
@@ -531,7 +477,7 @@ const toggleFold = (type) => {
     }
     fold.value[type][tag.value] = 1;
   }
-  localStorage.setItem('sub-fold', JSON.stringify(fold.value));
+  localStorage.setItem('sub-fold:v2', JSON.stringify(fold.value));
 };
 // const toggleSubFold = () => {
 //   isSubFold.value = !isSubFold.value;
@@ -550,33 +496,6 @@ const toggleFold = (type) => {
 //   }
 // };
 
-const scrollToTop = () => {
-  const scrollPosition = 0;
-  
-  window.scrollTo({
-    top: scrollPosition,
-    behavior: "smooth"
-  });
-};
-
-const setTag = (current) => {
-  tag.value = current;
-  if (current === 'all') {
-    localStorage.removeItem('sub-tag');
-  } else {
-    localStorage.setItem('sub-tag', current);
-  }
-  // 增加滚动到顶部
-  scrollToTop();
-};
-
-const shouldShowElementByTag = (element) => {
-  if(tag.value === 'all') return true;
-  if(tag.value === 'untagged') return !Array.isArray(element.tag) || element.tag.length === 0;
-  if(tag.value === 'remote') return element.source === 'remote';
-  if(tag.value === 'local') return element.source === 'local';
-  return element.tag?.includes(tag.value);
-};
 const shouldShowElement = (element) => {
   return shouldShowElementByTag(element)
     && listItemMatchesSearch(element, listSearchStore.normalizedQuery, {

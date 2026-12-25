@@ -379,6 +379,7 @@
               <div class="radio-wrapper">
                 <span
                   v-for="i in tags"
+                  :key="i.value"
                   :class="{ tag: true, current: i.value === tag }"
                   @click="setTag(i.value)"
                 >
@@ -606,6 +607,7 @@
     ref="tagPopupRef"
     :currentTag="currentTag"
     :show-other-modules="tagType !== 'linkTag'"
+    @mutated="handleTagsMutated"
     @setTag="setTagValue">
   </tag-popup>
 </template>
@@ -622,7 +624,8 @@ import { useSettingsStore } from '@/store/settings';
 import { useSubsStore } from "@/store/subs";
 import { useSystemStore } from "@/store/system";
 import { addItem, deleteItem, toggleItem } from "@/utils/actionsOperate";
-import { sortTagsByOrder } from "@/utils/tags";
+import { buildTagOptions, customTagValue, legacyTagFilter, matchesTagFilter } from "@/utils/shareTags";
+import { resolveFilterTagAfterMutation, transformTags, type TagMutationEvent } from "@/utils/tags";
 import { actionsToProcess } from "@/utils/actionsToPorcess";
 import {
   getEditorFoldState,
@@ -840,27 +843,12 @@ type SubSelectRow = [string, string, string | undefined, string[] | undefined, b
       ];
     });
   });
-  const hasUntagged = ref(false);
-  const tags = computed(() => {
-    if(!subsStore.subs || subsStore.subs.length === 0) return []
-    let untagged = false
-    const set = new Set<string>()
-    subsStore.subs.forEach(sub => {
-      if (Array.isArray(sub.tag) && sub.tag.length > 0) {
-        sub.tag.forEach(i => {
-          set.add(i)
-        });
-      } else {
-        untagged = true
-      }
-    })
-
-    hasUntagged.value = untagged
-    const customTags = sortTagsByOrder(Array.from(set), settingsStore.tagOrder || []).map(i => ({ label: i, value: i }));
-    const result = [{ label: t("specificWord.all"), value: "all" }, ...customTags]
-    if(untagged) result.push({ label: t("specificWord.untagged"), value: "untagged" })
-    return result
-  });
+  const tags = computed(() => buildTagOptions(
+    subsStore.subs,
+    { all: t("specificWord.all"), untagged: t("specificWord.untagged") },
+    settingsStore.tagOrder,
+    true,
+  ));
   const tag = ref('all');
   const manualSubscriptionsGroupInitialized = ref(false);
   const manualSubscriptionsGroupTouched = ref(false);
@@ -1578,10 +1566,14 @@ const urlValidator = (val: string): Promise<boolean> => {
     if (manualSubscriptionsGroupInitialized.value || manualSubscriptionsGroupTouched.value) return;
     if (tag.value !== "all") return;
 
-    const rememberedGroup = getEditorRouteValue(
+    const previousGroup = getEditorRouteValue(
       MANUAL_SUBSCRIPTIONS_GROUP_STORAGE_KEY,
       route.path,
     );
+    const rememberedGroup = getEditorRouteValue(
+      MANUAL_SUBSCRIPTIONS_GROUP_STORAGE_KEY + ":v2",
+      route.path,
+    ) ?? (previousGroup ? legacyTagFilter(previousGroup) : undefined);
     if (rememberedGroup && isManualSubscriptionsGroupAvailable(rememberedGroup)) {
       tag.value = rememberedGroup;
       manualSubscriptionsGroupInitialized.value = true;
@@ -1592,23 +1584,28 @@ const urlValidator = (val: string): Promise<boolean> => {
     const matchedGroup = getMatchingCollectionGroup();
     if (!matchedGroup) return;
 
-    tag.value = matchedGroup;
+    tag.value = customTagValue(matchedGroup);
     manualSubscriptionsGroupInitialized.value = true;
   };
   const setTag = (current) => {
     manualSubscriptionsGroupTouched.value = true;
     tag.value = current;
     setEditorRouteValue(
-      MANUAL_SUBSCRIPTIONS_GROUP_STORAGE_KEY,
+      MANUAL_SUBSCRIPTIONS_GROUP_STORAGE_KEY + ":v2",
       route.path,
       current,
     );
   };
-  const shouldShowElement = (element) => {
-    if(tag.value === 'all') return true
-    if(tag.value === 'untagged') return !Array.isArray(element) || element.length === 0
-    return element.includes(tag.value)
+  const handleTagsMutated = (event: TagMutationEvent) => {
+    if (!event.modules.includes("subCol")) return;
+    form.tag = transformTags(form.tag, event).join(", ");
+    if (editType === "collections") {
+      form.subscriptionTags = transformTags(form.subscriptionTags, event).join(", ");
+      const next = resolveFilterTagAfterMutation(tag.value, "subCol", event);
+      if (next !== tag.value) setTag(next);
+    }
   };
+  const shouldShowElement = (element) => matchesTagFilter({ tag: element }, tag.value);
   const ensureSubscriptions = (): string[] => {
     if (!Array.isArray(form.subscriptions)) {
       form.subscriptions = [];

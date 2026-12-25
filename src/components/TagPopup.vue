@@ -143,6 +143,7 @@ import { useSubsStore } from "@/store/subs";
 import { normalizeTagArray } from "@/utils/shareTags";
 import {
   collectCrossModuleTags,
+  transformTags,
   type TagModuleKey,
   type TagMutationEvent,
 } from "@/utils/tags";
@@ -189,7 +190,7 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(["update:visible", "setTag"]);
+const emit = defineEmits(["update:visible", "setTag", "mutated"]);
 
 const isVisible = ref(props.visible);
 const keyword = ref("");
@@ -365,23 +366,9 @@ const openTagManager = () => {
 };
 
 const handleTagsMutated = (event: TagMutationEvent) => {
-  let selected = getSelectedTagValues();
-  if (event.modules.includes(currentModule.value)) {
-    if (event.action === "rename" && event.from && event.to) {
-      selected = normalizeTagArray(
-        selected.map((tag) => (tag === event.from ? event.to! : tag)),
-      );
-    } else if (event.action === "merge" && event.sources && event.target) {
-      selected = normalizeTagArray(
-        selected.map((tag) =>
-          event.sources!.includes(tag) ? event.target! : tag,
-        ),
-      );
-    } else if (event.action === "delete" && event.tags) {
-      selected = selected.filter((tag) => !event.tags!.includes(tag));
-    }
-  }
-  loadTags(selected);
+  const selected = getSelectedTagValues();
+  loadTags(event.modules.includes(currentModule.value) ? transformTags(selected, event) : selected);
+  emit("mutated", event);
 };
 
 onMounted(() => {

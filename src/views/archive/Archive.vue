@@ -500,12 +500,7 @@ import { useArchiveStore } from '@/store/archive';
 import { useListSearchStore } from '@/store/listSearch';
 import { useSettingsStore } from '@/store/settings';
 import { useSystemStore } from '@/store/system';
-import {
-  ALL_SHARE_TAG as ALL_ARCHIVE_TAG,
-  buildShareTagOptions as buildArchiveTagOptions,
-  resolveShareTagFilter as resolveArchiveTagFilter,
-  shareMatchesTagFilter as archiveEntryMatchesTagFilter,
-} from '@/utils/shareTags';
+import { useTagFilter } from '@/hooks/useTagFilter';
 import {
   getArchiveEntryDisplayName,
   groupArchiveEntriesByType,
@@ -514,7 +509,6 @@ import {
 import { listItemMatchesSearch, shouldSearchListRemark } from '@/utils/listSearch';
 
 type ArchiveGroupKey = ArchiveItemType;
-const ARCHIVE_TAG_STORAGE_KEY = 'archive-tag';
 
 const archiveTypeLabelKeyMap: Record<ArchiveGroupKey, string> = {
   sub: 'singleSub',
@@ -536,7 +530,7 @@ const { effectiveListViewMode } = useListViewMode();
 const { entries, hasEntries } = storeToRefs(archiveStore);
 const { bottomSafeArea } = storeToRefs(globalStore);
 const { navBartop, navBarHeight } = storeToRefs(systemStore);
-const { appearanceSetting, tagOrder } = storeToRefs(settingsStore);
+const { appearanceSetting } = storeToRefs(settingsStore);
 const isDualColumnMode = computed(() => {
   return effectiveListViewMode.value === 'dual-column';
 });
@@ -557,34 +551,11 @@ const selectionToggleOffset = computed(() => {
   return `${(navBarHeightNum + navBarTopNum) / 2}px`;
 });
 
-const getTag = () => {
-  return localStorage.getItem(ARCHIVE_TAG_STORAGE_KEY) || ALL_ARCHIVE_TAG;
-};
-
-const tag = ref(getTag());
-const tagNavBarHeight = computed(() => {
-  return navBarHeight.value;
-});
-const tagOptions = computed(() => {
-  const options = buildArchiveTagOptions(
-    entries.value,
-    {
-      all: t('specificWord.all'),
-      untagged: t('specificWord.untagged'),
-    },
-    tagOrder.value || [],
-  );
-  const resolvedTag = resolveArchiveTagFilter(tag.value, options);
-
-  if (resolvedTag !== tag.value) {
-    tag.value = resolvedTag;
-    if (resolvedTag === ALL_ARCHIVE_TAG) {
-      localStorage.removeItem(ARCHIVE_TAG_STORAGE_KEY);
-    }
-  }
-
-  return options;
-});
+const tagNavBarHeight = computed(() => navBarHeight.value);
+const { tags: tagOptions, tag, setTag, matches: shouldShowElementByTag } = useTagFilter(
+  "archive",
+  () => entries.value,
+);
 const showTagBar = computed(() => {
   return tagOptions.value.length > 0;
 });
@@ -592,23 +563,8 @@ const { tagBarRef: radioWrapperRef, tagBarHeight: radioWrapperHeight } = useTagB
   tag,
   () => tagOptions.value,
 ]);
-const scrollToTop = () => {
-  window.scrollTo({
-    top: 0,
-    behavior: 'smooth',
-  });
-};
-const setTag = (current: string) => {
-  tag.value = current;
-  if (current === ALL_ARCHIVE_TAG) {
-    localStorage.removeItem(ARCHIVE_TAG_STORAGE_KEY);
-  } else {
-    localStorage.setItem(ARCHIVE_TAG_STORAGE_KEY, current);
-  }
-  scrollToTop();
-};
 const shouldShowEntry = (entry: ArchiveEntry) => {
-  return archiveEntryMatchesTagFilter(entry, tag.value)
+  return shouldShowElementByTag(entry)
     && listItemMatchesSearch(entry, listSearchStore.normalizedQuery, {
       includeRemark: shouldSearchListRemark(appearanceSetting.value),
     });

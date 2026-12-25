@@ -12,7 +12,8 @@
     :safe-area-inset-bottom="true"
     close-icon="close-little"
     z-index="11100"
-    closeable
+    :closeable="!isSubmitting"
+    :close-on-click-overlay="!isSubmitting"
     round
     @close="handleClose"
   >
@@ -287,7 +288,8 @@
     :safe-area-inset-bottom="true"
     close-icon="close-little"
     z-index="11300"
-    closeable
+    :closeable="!isSubmitting"
+    :close-on-click-overlay="!isSubmitting"
     round
   >
     <div class="action-popup-shell">
@@ -301,12 +303,13 @@
         <div class="field-label">{{ t("tagManage.renameDialog.targetLabel") }}</div>
         <nut-input
           v-model.trim="renameTarget"
+          :disabled="isSubmitting"
           class="action-input"
           :placeholder="t('tagManage.renameDialog.targetPlaceholder')"
           max-length="30"
           type="text"
           clearable
-          @keyup.enter="submitRename"
+          @keyup.enter="submitMutation"
         />
         <div v-if="renameError" class="field-error">{{ renameError }}</div>
         <div v-else-if="renameWillMergeHint" class="field-hint">
@@ -314,45 +317,23 @@
         </div>
       </div>
 
-      <div class="action-field">
-        <div class="impact-summary">
-          {{
-            t("tagManage.impactSummary", {
-              count: renameImpact.itemCount,
-            })
-          }}
-          <span v-if="renameImpact.subscriptionTagRefCount > 0">
-            {{
-              t("tagManage.impactSubTagRefs", {
-                count: renameImpact.subscriptionTagRefCount,
-              })
-            }}
-          </span>
-        </div>
-        <div
-          v-if="getImpactModuleBadges(renameImpact.moduleCounts).length > 0"
-          class="impact-module-badges"
-        >
-          <span
-            v-for="badge in getImpactModuleBadges(renameImpact.moduleCounts)"
-            :key="badge.key"
-            class="module-badge"
-          >
-            {{ badge.label }} {{ badge.count }}
-          </span>
-        </div>
-      </div>
+      <TagImpactPreview
+        :impact="impact"
+        :loading="previewLoading"
+        :failed="previewFailed"
+        @retry="previewRetry++"
+      />
 
       <div class="action-footer">
-        <nut-button plain type="default" size="small" @click="renameVisible = false">
+        <nut-button plain type="default" size="small" :disabled="isSubmitting" @click="renameVisible = false">
           {{ t("tagManage.cancel") }}
         </nut-button>
         <nut-button
           type="primary"
           size="small"
-          :disabled="!canSubmitRename || isSubmitting"
+          :disabled="!impact || isSubmitting"
           :loading="isSubmitting"
-          @click="submitRename"
+          @click="submitMutation"
         >
           {{ t("tagManage.confirm") }}
         </nut-button>
@@ -375,7 +356,8 @@
     :safe-area-inset-bottom="true"
     close-icon="close-little"
     z-index="11300"
-    closeable
+    :closeable="!isSubmitting"
+    :close-on-click-overlay="!isSubmitting"
     round
   >
     <div class="action-popup-shell">
@@ -388,6 +370,7 @@
             v-for="item in summaries"
             :key="item.name"
             type="button"
+            :disabled="isSubmitting"
             class="select-tag-chip"
             :class="{ active: mergeSources.includes(item.name) }"
             @click="toggleMergeSource(item.name)"
@@ -402,6 +385,7 @@
         <div class="field-label">{{ t("tagManage.mergeDialog.targetLabel") }}</div>
         <nut-input
           v-model.trim="mergeTarget"
+          :disabled="isSubmitting"
           class="action-input"
           :placeholder="t('tagManage.mergeDialog.targetPlaceholder')"
           max-length="30"
@@ -414,6 +398,7 @@
             v-for="src in mergeSources"
             :key="src"
             type="button"
+            :disabled="isSubmitting"
             class="quick-target-chip"
             :class="{ active: mergeTarget === src }"
             @click="mergeTarget = src"
@@ -427,45 +412,23 @@
         </div>
       </div>
 
-      <div class="action-field">
-        <div class="impact-summary">
-          {{
-            t("tagManage.impactSummary", {
-              count: mergeImpact.itemCount,
-            })
-          }}
-          <span v-if="mergeImpact.subscriptionTagRefCount > 0">
-            {{
-              t("tagManage.impactSubTagRefs", {
-                count: mergeImpact.subscriptionTagRefCount,
-              })
-            }}
-          </span>
-        </div>
-        <div
-          v-if="getImpactModuleBadges(mergeImpact.moduleCounts).length > 0"
-          class="impact-module-badges"
-        >
-          <span
-            v-for="badge in getImpactModuleBadges(mergeImpact.moduleCounts)"
-            :key="badge.key"
-            class="module-badge"
-          >
-            {{ badge.label }} {{ badge.count }}
-          </span>
-        </div>
-      </div>
+      <TagImpactPreview
+        :impact="impact"
+        :loading="previewLoading"
+        :failed="previewFailed"
+        @retry="previewRetry++"
+      />
 
       <div class="action-footer">
-        <nut-button plain type="default" size="small" @click="mergeVisible = false">
+        <nut-button plain type="default" size="small" :disabled="isSubmitting" @click="mergeVisible = false">
           {{ t("tagManage.cancel") }}
         </nut-button>
         <nut-button
           type="primary"
           size="small"
-          :disabled="!canSubmitMerge || isSubmitting"
+          :disabled="!impact || isSubmitting"
           :loading="isSubmitting"
-          @click="submitMerge"
+          @click="submitMutation"
         >
           {{ t("tagManage.mergeDialog.confirmBtn") }}
         </nut-button>
@@ -488,7 +451,8 @@
     :safe-area-inset-bottom="true"
     close-icon="close-little"
     z-index="11300"
-    closeable
+    :closeable="!isSubmitting"
+    :close-on-click-overlay="!isSubmitting"
     round
   >
     <div class="action-popup-shell">
@@ -498,45 +462,24 @@
         <div class="readonly-tag-pill is-danger">{{ deleteTarget }}</div>
       </div>
 
-      <div class="action-field">
-        <div class="impact-summary is-danger-text">
-          {{
-            t("tagManage.deleteDialog.impactSummary", {
-              count: deleteImpact.itemCount,
-            })
-          }}
-          <span v-if="deleteImpact.subscriptionTagRefCount > 0">
-            {{
-              t("tagManage.impactSubTagRefs", {
-                count: deleteImpact.subscriptionTagRefCount,
-              })
-            }}
-          </span>
-        </div>
-        <div
-          v-if="getImpactModuleBadges(deleteImpact.moduleCounts).length > 0"
-          class="impact-module-badges"
-        >
-          <span
-            v-for="badge in getImpactModuleBadges(deleteImpact.moduleCounts)"
-            :key="badge.key"
-            class="module-badge"
-          >
-            {{ badge.label }} {{ badge.count }}
-          </span>
-        </div>
-      </div>
+      <TagImpactPreview
+        :impact="impact"
+        :loading="previewLoading"
+        :failed="previewFailed"
+        deleting
+        @retry="previewRetry++"
+      />
 
       <div class="action-footer">
-        <nut-button plain type="default" size="small" @click="deleteVisible = false">
+        <nut-button plain type="default" size="small" :disabled="isSubmitting" @click="deleteVisible = false">
           {{ t("tagManage.cancel") }}
         </nut-button>
         <nut-button
           type="danger"
           size="small"
-          :disabled="isSubmitting"
+          :disabled="!impact || isSubmitting"
           :loading="isSubmitting"
-          @click="submitDelete"
+          @click="submitMutation"
         >
           {{ t("tagManage.deleteDialog.confirmBtn") }}
         </nut-button>
@@ -559,7 +502,8 @@
     :safe-area-inset-bottom="true"
     close-icon="close-little"
     z-index="11300"
-    closeable
+    :closeable="!isSubmitting"
+    :close-on-click-overlay="!isSubmitting"
     round
   >
     <div class="action-popup-shell">
@@ -589,6 +533,7 @@ import { storeToRefs } from "pinia";
 import { useI18n } from "vue-i18n";
 import draggable from "vuedraggable";
 
+import TagImpactPreview from "@/components/TagImpactPreview.vue";
 import { useTagsApi } from "@/api/tags";
 import { useBackend } from "@/hooks/useBackend";
 import { useAppNotifyStore } from "@/store/appNotify";
@@ -598,7 +543,9 @@ import { useSubsStore } from "@/store/subs";
 import {
   ALL_TAG_MODULES,
   buildTagSummaries,
-  countAffectedItemsForTags,
+  applyTagMutationLocally,
+  type TagImpact,
+  type TagMutation,
   syncLocalStorageTagFiltersAfterMutation,
   type TagModuleKey,
   type TagMutationEvent,
@@ -643,15 +590,6 @@ const shareModuleAvailable = computed(() => {
 
 const supportsTagBatchApi = computed(() => {
   return Boolean(env.value?.feature?.tags);
-});
-
-const availableModules = computed<TagModuleKey[]>(() => {
-  const modules: TagModuleKey[] = ["subCol"];
-  if (shareModuleAvailable.value) {
-    modules.push("share");
-  }
-  modules.push("file", "artifact");
-  return modules;
 });
 
 const hasCustomOrder = computed(() => {
@@ -740,21 +678,6 @@ const getModuleBadges = (item: TagSummaryItem) => {
   return badges;
 };
 
-const getImpactModuleBadges = (moduleCounts: Record<TagModuleKey, number>) => {
-  const badges: Array<{ key: TagModuleKey; label: string; count: number }> = [];
-  availableModules.value.forEach((mod) => {
-    const count = moduleCounts[mod] || 0;
-    if (count > 0) {
-      badges.push({
-        key: mod,
-        label: getModuleLabel(mod),
-        count,
-      });
-    }
-  });
-  return badges;
-};
-
 const onDragStart = () => {
   isDragging.value = true;
   dragStartNames.value = draggableItems.value.map((item) => item.name);
@@ -801,13 +724,6 @@ const submitResetOrder = async () => {
   } finally {
     isSubmitting.value = false;
   }
-};
-
-const refreshAllTagStores = async () => {
-  await Promise.all([
-    subsStore.fetchSubsData(),
-    artifactsStore.fetchArtifactsData(),
-  ]);
 };
 
 const getApiErrorMessage = (error: any, fallback: string) => {
@@ -924,75 +840,6 @@ const renameWillMergeHint = computed(() => {
   return summaries.value.some((item) => item.name === value);
 });
 
-const renameImpact = computed(() => {
-  return countAffectedItemsForTags(
-    {
-      subs: subs.value,
-      collections: collections.value,
-      shares: shares.value,
-      files: files.value,
-      artifacts: artifacts.value,
-    },
-    [renameSource.value],
-    availableModules.value,
-  );
-});
-
-const canSubmitRename = computed(() => {
-  const value = renameTarget.value.trim();
-  return Boolean(value) && value !== renameSource.value && !renameError.value;
-});
-
-const submitRename = async () => {
-  if (!canSubmitRename.value || isSubmitting.value) return;
-  const from = renameSource.value;
-  const to = renameTarget.value.trim();
-
-  isSubmitting.value = true;
-  try {
-    const res = await tagsApi.renameTag({ from, to });
-    if (res?.data?.status === "success") {
-      if (Array.isArray(res.data.data?.tagOrder)) {
-        settingsStore.setTagOrderLocal(res.data.data.tagOrder);
-      }
-      if (Array.isArray(res.data.data?.customTags)) {
-        settingsStore.setCustomTagsLocal(res.data.data.customTags);
-      }
-      await refreshAllTagStores();
-      const event: TagMutationEvent = {
-        action: "rename",
-        modules: [...ALL_TAG_MODULES],
-        from,
-        to,
-      };
-      syncLocalStorageTagFiltersAfterMutation(event);
-      emit("mutated", event);
-      renameVisible.value = false;
-      const updatedCount = res.data.data?.totalUpdated ?? 0;
-      showNotify({
-        type: "success",
-        title:
-          updatedCount > 0
-            ? t("tagManage.notify.renameSucceed", { count: updatedCount })
-            : t("tagManage.notify.renameSucceedNoItems"),
-      });
-    } else {
-      showNotify({
-        type: "danger",
-        title:
-          res?.data?.error?.message || t("tagManage.notify.renameFailed"),
-      });
-    }
-  } catch (error) {
-    showNotify({
-      type: "danger",
-      title: getApiErrorMessage(error, t("tagManage.notify.renameFailed")),
-    });
-  } finally {
-    isSubmitting.value = false;
-  }
-};
-
 // --- 合并 ---
 const mergeVisible = ref(false);
 const mergeSources = ref<string[]>([]);
@@ -1039,78 +886,6 @@ const mergeNeedMoreHint = computed(() => {
   );
 });
 
-const mergeImpact = computed(() => {
-  return countAffectedItemsForTags(
-    {
-      subs: subs.value,
-      collections: collections.value,
-      shares: shares.value,
-      files: files.value,
-      artifacts: artifacts.value,
-    },
-    effectiveMergeSources.value,
-    availableModules.value,
-  );
-});
-
-const canSubmitMerge = computed(() => {
-  const target = mergeTarget.value.trim();
-  return (
-    Boolean(target) &&
-    !mergeError.value &&
-    effectiveMergeSources.value.length > 0
-  );
-});
-
-const submitMerge = async () => {
-  if (!canSubmitMerge.value || isSubmitting.value) return;
-  const sources = [...effectiveMergeSources.value];
-  const target = mergeTarget.value.trim();
-
-  isSubmitting.value = true;
-  try {
-    const res = await tagsApi.mergeTags({ sources, target });
-    if (res?.data?.status === "success") {
-      if (Array.isArray(res.data.data?.tagOrder)) {
-        settingsStore.setTagOrderLocal(res.data.data.tagOrder);
-      }
-      if (Array.isArray(res.data.data?.customTags)) {
-        settingsStore.setCustomTagsLocal(res.data.data.customTags);
-      }
-      await refreshAllTagStores();
-      const event: TagMutationEvent = {
-        action: "merge",
-        modules: [...ALL_TAG_MODULES],
-        sources,
-        target,
-      };
-      syncLocalStorageTagFiltersAfterMutation(event);
-      emit("mutated", event);
-      mergeVisible.value = false;
-      const updatedCount = res.data.data?.totalUpdated ?? 0;
-      showNotify({
-        type: "success",
-        title:
-          updatedCount > 0
-            ? t("tagManage.notify.mergeSucceed", { count: updatedCount })
-            : t("tagManage.notify.mergeSucceedNoItems"),
-      });
-    } else {
-      showNotify({
-        type: "danger",
-        title: res?.data?.error?.message || t("tagManage.notify.mergeFailed"),
-      });
-    }
-  } catch (error) {
-    showNotify({
-      type: "danger",
-      title: getApiErrorMessage(error, t("tagManage.notify.mergeFailed")),
-    });
-  } finally {
-    isSubmitting.value = false;
-  }
-};
-
 // --- 删除 ---
 const deleteVisible = ref(false);
 const deleteTarget = ref("");
@@ -1120,63 +895,113 @@ const openDeletePopup = (item: TagSummaryItem) => {
   deleteVisible.value = true;
 };
 
-const deleteImpact = computed(() => {
-  return countAffectedItemsForTags(
-    {
-      subs: subs.value,
-      collections: collections.value,
-      shares: shares.value,
-      files: files.value,
-      artifacts: artifacts.value,
-    },
-    [deleteTarget.value],
-    availableModules.value,
-  );
+const mutation = computed<TagMutation | null>(() => {
+  if (!isVisible.value || !supportsTagBatchApi.value) return null;
+  if (renameVisible.value) {
+    const to = renameTarget.value.trim();
+    if (!to || to === renameSource.value || renameError.value) return null;
+    return { action: "rename", from: renameSource.value, to };
+  }
+  if (mergeVisible.value) {
+    const target = mergeTarget.value.trim();
+    const sources = effectiveMergeSources.value;
+    if (!target || mergeError.value || !sources.length) return null;
+    return { action: "merge", sources, target };
+  }
+  if (deleteVisible.value) return { action: "delete", tags: [deleteTarget.value] };
+  return null;
 });
 
-const submitDelete = async () => {
-  if (isSubmitting.value) return;
-  const target = deleteTarget.value;
+const impact = ref<TagImpact | null>(null);
+const previewRetry = ref(0);
+const previewLoading = ref(false);
+const previewFailed = ref(false);
 
+watch([mutation, previewRetry], ([change], _, onCleanup) => {
+  impact.value = null;
+  previewFailed.value = false;
+  previewLoading.value = !!change;
+  if (!change) return;
+
+  let active = true;
+  const timer = setTimeout(async () => {
+    try {
+      const { data } = await tagsApi.previewTagMutation(change);
+      if (!active) return;
+      if (
+        data?.status === "success" &&
+        Array.isArray(data.data?.items) &&
+        Array.isArray(data.data?.collections)
+      ) {
+        impact.value = data.data;
+      } else {
+        previewFailed.value = true;
+      }
+    } catch {
+      if (active) previewFailed.value = true;
+    } finally {
+      if (active) previewLoading.value = false;
+    }
+  }, 180);
+
+  onCleanup(() => {
+    active = false;
+    clearTimeout(timer);
+  });
+}, { flush: "sync" });
+
+const submitMutation = async () => {
+  const change = mutation.value;
+  const preview = impact.value;
+  if (!change || !preview || isSubmitting.value) return;
   isSubmitting.value = true;
   try {
-    const res = await tagsApi.deleteTags({ tags: [target] });
-    if (res?.data?.status === "success") {
-      if (Array.isArray(res.data.data?.tagOrder)) {
-        settingsStore.setTagOrderLocal(res.data.data.tagOrder);
-      }
-      if (Array.isArray(res.data.data?.customTags)) {
-        settingsStore.setCustomTagsLocal(res.data.data.customTags);
-      }
-      await refreshAllTagStores();
-      const event: TagMutationEvent = {
-        action: "delete",
-        modules: [...ALL_TAG_MODULES],
-        tags: [target],
-      };
-      syncLocalStorageTagFiltersAfterMutation(event);
-      emit("mutated", event);
-      deleteVisible.value = false;
-      const updatedCount = res.data.data?.totalUpdated ?? 0;
-      showNotify({
-        type: "success",
-        title:
-          updatedCount > 0
-            ? t("tagManage.notify.deleteSucceed", { count: updatedCount })
-            : t("tagManage.notify.deleteSucceedNoItems"),
-      });
-    } else {
-      showNotify({
-        type: "danger",
-        title:
-          res?.data?.error?.message || t("tagManage.notify.deleteFailed"),
-      });
+    const failure = t("tagManage.notify." + change.action + "Failed");
+    let response: MyAxiosRes;
+    try {
+      response = (await tagsApi.mutateTags(change, preview)).data;
+    } catch (error) {
+      showNotify({ type: "danger", title: getApiErrorMessage(error, failure) });
+      return;
     }
-  } catch (error) {
-    showNotify({
-      type: "danger",
-      title: getApiErrorMessage(error, t("tagManage.notify.deleteFailed")),
-    });
+    if (response?.status !== "success") {
+      if (response?.error?.code === "TAG_IMPACT_CHANGED") {
+        previewRetry.value++;
+        showNotify({ type: "warning", title: t("tagManage.preview.changed") });
+      } else {
+        showNotify({ type: "danger", title: response?.error?.message || failure });
+      }
+      return;
+    }
+
+    const result = response.data;
+    const event: TagMutationEvent = { ...change, modules: [...ALL_TAG_MODULES] };
+    if (Array.isArray(result?.tagOrder)) settingsStore.setTagOrderLocal(result.tagOrder);
+    if (Array.isArray(result?.customTags)) settingsStore.setCustomTagsLocal(result.customTags);
+    applyTagMutationLocally({
+      subs: subs.value,
+      collections: collections.value,
+      files: files.value,
+      shares: shares.value,
+      artifacts: artifacts.value,
+    }, change);
+    renameVisible.value = false;
+    mergeVisible.value = false;
+    deleteVisible.value = false;
+    emit("mutated", event);
+    syncLocalStorageTagFiltersAfterMutation(event);
+
+    const refresh = await Promise.allSettled([
+      subsStore.fetchSubsData(),
+      artifactsStore.fetchArtifactsData(),
+    ]);
+    if (refresh.some((result) => result.status === "rejected" || !result.value)) {
+      showNotify({ type: "warning", title: t("tagManage.preview.refreshFailed") });
+      return;
+    }
+    const count = result?.totalUpdated ?? 0;
+    const key = "tagManage.notify." + change.action + "Succeed";
+    showNotify({ type: "success", title: count ? t(key, { count }) : t(key + "NoItems") });
   } finally {
     isSubmitting.value = false;
   }
@@ -1475,22 +1300,6 @@ const handleClose = () => {
   }
 }
 
-.impact-module-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-
-  .module-badge {
-    display: inline-flex;
-    align-items: center;
-    padding: 2px 8px;
-    border-radius: 999px;
-    font-size: 11px;
-    color: var(--second-text-color);
-    background: var(--card-color);
-  }
-}
-
 .readonly-tag-pill {
   align-self: flex-start;
   padding: 5px 12px;
@@ -1565,10 +1374,6 @@ const handleClose = () => {
 .impact-summary {
   font-size: 12px;
   color: var(--comment-text-color);
-
-  &.is-danger-text {
-    color: var(--danger-color);
-  }
 }
 
 .action-footer {

@@ -241,11 +241,7 @@ import { useRouter } from "vue-router";
 import { useSystemStore } from "@/store/system";
 import { useListSearchStore } from "@/store/listSearch";
 import TagManagerPopup from "@/components/TagManagerPopup.vue";
-import {
-  resolveFilterTagAfterMutation,
-  sortTagsByOrder,
-  type TagMutationEvent,
-} from "@/utils/tags";
+import { useTagFilter } from "@/hooks/useTagFilter";
 
 const { env } = useBackend();
 const subsApi = useSubsApi();
@@ -275,7 +271,6 @@ const {
   artifactStore: artifactStoreUrl,
   artifactStoreStatus,
   syncPlatform,
-  tagOrder,
 } = storeToRefs(settingsStore);
 const tagManagerVisible = ref(false);
 const { showNotify } = useAppNotifyStore();
@@ -293,49 +288,11 @@ const globalSyncCronText = computed(() => {
     ? t("syncPage.globalCronTip", { cron: globalSyncCron.value })
     : t("syncPage.globalCronUnsetTip");
 });
-const getTag = () => {
-  return localStorage.getItem("artifact-tag") || "all";
-};
-const tag = ref(getTag());
 const tagNavBarHeight = computed(() => navBarHeight.value);
-const tags = computed(() => {
-  if (artifacts.value.length === 0) return [];
-
-  let hasUntagged = false;
-  const set = new Set<string>();
-  artifacts.value.forEach(artifact => {
-    if (Array.isArray(artifact.tag) && artifact.tag.length > 0) {
-      artifact.tag.forEach(item => {
-        set.add(item);
-      });
-    } else {
-      hasUntagged = true;
-    }
-  });
-
-  const customTags = sortTagsByOrder(Array.from(set), tagOrder.value || []).map(
-    (item: string) => ({
-      label: item,
-      value: item,
-    }),
-  );
-  const result = [{ label: t("specificWord.all"), value: "all" }, ...customTags];
-  if (customTags.length > 0 && hasUntagged) {
-    result.push({ label: t("specificWord.untagged"), value: "untagged" });
-  }
-
-  if (!result.find(item => item.value === tag.value)) {
-    tag.value = "all";
-  }
-
-  return result;
-});
-const handleTagsMutated = (event: TagMutationEvent) => {
-  const nextTag = resolveFilterTagAfterMutation(tag.value, "artifact", event);
-  if (nextTag !== tag.value) {
-    setTag(nextTag);
-  }
-};
+const { tags, tag, setTag, handleTagsMutated, matches: shouldShowElementByTag } = useTagFilter(
+  "artifact",
+  () => artifacts.value,
+);
 const { tagBarRef: radioWrapperRef, tagBarHeight: radioWrapperHeight } = useTagBarHeight([
   tag,
   () => tags.value,
@@ -519,30 +476,6 @@ const handleDragEnd = () => {
   swipeDisabled.value = false;
 };
 
-const scrollToTop = () => {
-  window.scrollTo({
-    top: 0,
-    behavior: "smooth",
-  });
-};
-
-const setTag = (current: string) => {
-  tag.value = current;
-  if (current === "all") {
-    localStorage.removeItem("artifact-tag");
-  } else {
-    localStorage.setItem("artifact-tag", current);
-  }
-  scrollToTop();
-};
-
-const shouldShowElementByTag = (element: Artifact) => {
-  if (tag.value === "all") return true;
-  if (tag.value === "untagged") {
-    return !Array.isArray(element.tag) || element.tag.length === 0;
-  }
-  return element.tag?.includes(tag.value);
-};
 const shouldShowElement = (element: Artifact) => {
   return shouldShowElementByTag(element)
     && listItemMatchesSearch(element, listSearchStore.normalizedQuery, {

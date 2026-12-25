@@ -1,21 +1,17 @@
-import { normalizeTagArray } from "@/utils/shareTags";
+import {
+  customTagValue,
+  legacyTagFilter,
+  normalizeTagArray,
+  sortTagsByOrder,
+} from "@/utils/shareTags";
 
 export type TagModuleKey = "subCol" | "share" | "file" | "artifact";
-export type BackendTagScope =
-  | "subs"
-  | "collections"
-  | "shares"
-  | "files"
-  | "artifacts";
+export type BackendTagScope = "subs" | "collections" | "shares" | "files" | "artifacts";
 
-export const ALL_TAG_MODULES: TagModuleKey[] = [
-  "subCol",
-  "share",
-  "file",
-  "artifact",
-];
+export const ALL_TAG_MODULES: TagModuleKey[] = ["subCol", "share", "file", "artifact"];
 
-export const MODULE_TAG_STORAGE_KEYS: Record<TagModuleKey, string> = {
+const MODULE_TAG_STORAGE_KEYS = {
+  archive: "archive-tag",
   subCol: "sub-tag",
   share: "share-tag",
   file: "file-tag",
@@ -44,14 +40,16 @@ export interface CrossModuleTagOption {
   modules: TagModuleKey[];
 }
 
-export interface TagMutationEvent {
-  action: "rename" | "merge" | "delete";
-  modules: TagModuleKey[];
-  from?: string;
-  to?: string;
-  sources?: string[];
-  target?: string;
-  tags?: string[];
+export type TagMutation =
+  | { action: "rename"; from: string; to: string }
+  | { action: "merge"; sources: string[]; target: string }
+  | { action: "delete"; tags: string[] };
+
+export type TagMutationEvent = TagMutation & { modules: TagModuleKey[] };
+
+export interface TagImpact {
+  items: Array<{ scope: BackendTagScope; name: string; subscriptionTags?: boolean }>;
+  collections: Array<{ name: string; added: string[]; removed: string[]; shares: string[] }>;
 }
 
 export interface TagCollectionSources {
@@ -64,31 +62,6 @@ export interface TagCollectionSources {
   customTags?: string[];
   includeShares?: boolean;
 }
-
-export const sortTagsByOrder = (
-  tags: string[],
-  tagOrder: string[] = [],
-): string[] => {
-  const normalizedTags = normalizeTagArray(tags);
-  const normalizedOrder = normalizeTagArray(tagOrder);
-  if (normalizedTags.length <= 1 || normalizedOrder.length === 0) {
-    return normalizedTags;
-  }
-
-  const orderIndex = new Map<string, number>();
-  normalizedOrder.forEach((tag, index) => {
-    orderIndex.set(tag, index);
-  });
-
-  return [...normalizedTags].sort((a, b) => {
-    const indexA = orderIndex.has(a) ? orderIndex.get(a)! : Number.POSITIVE_INFINITY;
-    const indexB = orderIndex.has(b) ? orderIndex.get(b)! : Number.POSITIVE_INFINITY;
-    if (indexA !== indexB) {
-      return indexA - indexB;
-    }
-    return 0;
-  });
-};
 
 export const buildTagSummaries = ({
   subs = [],
@@ -260,127 +233,61 @@ export const collectCrossModuleTags = ({
   };
 };
 
-export const countAffectedItemsForTags = (
-  {
-    subs = [],
-    collections = [],
-    shares = [],
-    files = [],
-    artifacts = [],
-  }: TagCollectionSources,
-  targetTags: string[],
-  modules: TagModuleKey[] = ALL_TAG_MODULES,
-): {
-  itemCount: number;
-  subscriptionTagRefCount: number;
-  moduleCounts: Record<TagModuleKey, number>;
-} => {
-  const moduleCounts: Record<TagModuleKey, number> = {
-    subCol: 0,
-    share: 0,
-    file: 0,
-    artifact: 0,
-  };
-  const tagSet = new Set(normalizeTagArray(targetTags));
-  if (tagSet.size === 0 || modules.length === 0) {
-    return { itemCount: 0, subscriptionTagRefCount: 0, moduleCounts };
+export function transformTags(value: unknown, change: TagMutation): string[] {
+  const tags = normalizeTagArray(value);
+  if (change.action === "delete") return tags.filter((tag) => !change.tags.includes(tag));
+  const sources = change.action === "rename" ? [change.from] : change.sources;
+  const target = change.action === "rename" ? change.to : change.target;
+  return [...new Set(tags.map((tag) => (sources.includes(tag) ? target : tag)))];
+}
+
+// Update cached lists before refetching. A failed GET must not undo a saved edit.
+export function applyTagMutationLocally(data: TagCollectionSources, change: TagMutation) {
+  for (const list of [data.subs, data.collections, data.files, data.shares, data.artifacts]) {
+    for (const item of list || []) {
+      if (item.tag) item.tag = transformTags(item.tag, change);
+    }
   }
-
-  const moduleSet = new Set(modules);
-  let itemCount = 0;
-  let subscriptionTagRefCount = 0;
-
-  const hasMatch = (raw: unknown) =>
-    normalizeTagArray(raw).some((tag) => tagSet.has(tag));
-
-  if (moduleSet.has("subCol")) {
-    subs.forEach((sub) => {
-      if (hasMatch(sub?.tag)) {
-        itemCount += 1;
-        moduleCounts.subCol += 1;
-      }
-    });
-    collections.forEach((col) => {
-      const tagMatched = hasMatch(col?.tag);
-      const subTagMatched = hasMatch(col?.subscriptionTags);
-      if (subTagMatched) subscriptionTagRefCount += 1;
-      if (tagMatched || subTagMatched) {
-        itemCount += 1;
-        moduleCounts.subCol += 1;
-      }
-    });
+  for (const collection of data.collections || []) {
+    if (collection.subscriptionTags) {
+      collection.subscriptionTags = transformTags(collection.subscriptionTags, change);
+    }
   }
+}
 
-  if (moduleSet.has("share")) {
-    shares.forEach((share) => {
-      if (hasMatch(share?.tag)) {
-        itemCount += 1;
-        moduleCounts.share += 1;
-      }
-    });
-  }
+export type TagFilterModule = keyof typeof MODULE_TAG_STORAGE_KEYS;
 
-  if (moduleSet.has("file")) {
-    files.forEach((file) => {
-      if (hasMatch(file?.tag)) {
-        itemCount += 1;
-        moduleCounts.file += 1;
-      }
-    });
-  }
+export function readTagFilter(module: TagFilterModule) {
+  const key = MODULE_TAG_STORAGE_KEYS[module];
+  return (
+    localStorage.getItem(`${key}:v2`) ||
+    legacyTagFilter(localStorage.getItem(key), module === "subCol")
+  );
+}
 
-  if (moduleSet.has("artifact")) {
-    artifacts.forEach((artifact) => {
-      if (hasMatch(artifact?.tag)) {
-        itemCount += 1;
-        moduleCounts.artifact += 1;
-      }
-    });
-  }
-
-  return { itemCount, subscriptionTagRefCount, moduleCounts };
-};
+export function saveTagFilter(module: TagFilterModule, filter: string) {
+  const key = MODULE_TAG_STORAGE_KEYS[module];
+  localStorage.removeItem(key);
+  if (filter === "all") localStorage.removeItem(`${key}:v2`);
+  else localStorage.setItem(`${key}:v2`, filter);
+}
 
 export const resolveFilterTagAfterMutation = (
-  currentFilterTag: string,
-  pageModule: TagModuleKey,
+  current: string,
+  module: TagFilterModule,
   event: TagMutationEvent,
 ): string => {
-  if (!event.modules.includes(pageModule)) {
-    return currentFilterTag;
+  if (module === "archive" || !event.modules.includes(module) || !current.startsWith("tag:")) {
+    return current;
   }
-
-  if (event.action === "rename" && event.from && event.to) {
-    if (currentFilterTag === event.from) {
-      return event.to;
-    }
-  } else if (event.action === "merge" && event.sources && event.target) {
-    if (event.sources.includes(currentFilterTag)) {
-      return event.target;
-    }
-  } else if (event.action === "delete" && event.tags) {
-    if (event.tags.includes(currentFilterTag)) {
-      return "all";
-    }
-  }
-
-  return currentFilterTag;
+  const [next] = transformTags([current.slice(4)], event);
+  return next ? customTagValue(next) : "all";
 };
 
-export const syncLocalStorageTagFiltersAfterMutation = (
-  event: TagMutationEvent,
-) => {
-  event.modules.forEach((moduleKey) => {
-    const storageKey = MODULE_TAG_STORAGE_KEYS[moduleKey];
-    if (!storageKey) return;
-    const saved = localStorage.getItem(storageKey);
-    if (!saved) return;
-
-    const resolved = resolveFilterTagAfterMutation(saved, moduleKey, event);
-    if (resolved === "all") {
-      localStorage.removeItem(storageKey);
-    } else if (resolved !== saved) {
-      localStorage.setItem(storageKey, resolved);
-    }
+export function syncLocalStorageTagFiltersAfterMutation(event: TagMutationEvent) {
+  event.modules.forEach((module) => {
+    const saved = readTagFilter(module);
+    const next = resolveFilterTagAfterMutation(saved, module, event);
+    if (next !== saved) saveTagFilter(module, next);
   });
-};
+}
