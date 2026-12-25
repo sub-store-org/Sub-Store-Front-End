@@ -62,6 +62,13 @@
         >
           {{ item.label }}
         </span>
+        <span
+          class="tag tag-manage-btn"
+          :title="$t('tagManage.title')"
+          @click="tagManagerVisible = true"
+        >
+          <font-awesome-icon icon="fa-solid fa-sliders" />
+        </span>
       </div>
 
       <div class="subs-list-container" :style="{ paddingTop: `${radioWrapperHeight ? radioWrapperHeight : (radioWrapperHeight+10)}px` }">
@@ -202,6 +209,11 @@
         <font-awesome-icon icon="fa-solid fa-arrow-up-right-from-square" />
       </a> -->
     </div>
+    <TagManagerPopup
+      v-model:visible="tagManagerVisible"
+      default-module="artifact"
+      @mutated="handleTagsMutated"
+    />
   </div>
 </template>
 
@@ -228,6 +240,8 @@ import { listItemMatchesSearch, shouldSearchListRemark } from "@/utils/listSearc
 import { useRouter } from "vue-router";
 import { useSystemStore } from "@/store/system";
 import { useListSearchStore } from "@/store/listSearch";
+import TagManagerPopup from "@/components/TagManagerPopup.vue";
+import { useTagFilter } from "@/hooks/useTagFilter";
 
 const { env } = useBackend();
 const subsApi = useSubsApi();
@@ -258,6 +272,7 @@ const {
   artifactStoreStatus,
   syncPlatform,
 } = storeToRefs(settingsStore);
+const tagManagerVisible = ref(false);
 const { showNotify } = useAppNotifyStore();
 const swipeDisabled = ref(false);
 const sortFailed = ref(false);
@@ -273,41 +288,11 @@ const globalSyncCronText = computed(() => {
     ? t("syncPage.globalCronTip", { cron: globalSyncCron.value })
     : t("syncPage.globalCronUnsetTip");
 });
-const getTag = () => {
-  return localStorage.getItem("artifact-tag") || "all";
-};
-const tag = ref(getTag());
 const tagNavBarHeight = computed(() => navBarHeight.value);
-const tags = computed(() => {
-  if (artifacts.value.length === 0) return [];
-
-  let hasUntagged = false;
-  const set = new Set<string>();
-  artifacts.value.forEach(artifact => {
-    if (Array.isArray(artifact.tag) && artifact.tag.length > 0) {
-      artifact.tag.forEach(item => {
-        set.add(item);
-      });
-    } else {
-      hasUntagged = true;
-    }
-  });
-
-  const customTags = Array.from(set).map((item: string) => ({
-    label: item,
-    value: item,
-  }));
-  const result = [{ label: t("specificWord.all"), value: "all" }, ...customTags];
-  if (customTags.length > 0 && hasUntagged) {
-    result.push({ label: t("specificWord.untagged"), value: "untagged" });
-  }
-
-  if (!result.find(item => item.value === tag.value)) {
-    tag.value = "all";
-  }
-
-  return result;
-});
+const { tags, tag, setTag, handleTagsMutated, matches: shouldShowElementByTag } = useTagFilter(
+  "artifact",
+  () => artifacts.value,
+);
 const { tagBarRef: radioWrapperRef, tagBarHeight: radioWrapperHeight } = useTagBarHeight([
   tag,
   () => tags.value,
@@ -491,30 +476,6 @@ const handleDragEnd = () => {
   swipeDisabled.value = false;
 };
 
-const scrollToTop = () => {
-  window.scrollTo({
-    top: 0,
-    behavior: "smooth",
-  });
-};
-
-const setTag = (current: string) => {
-  tag.value = current;
-  if (current === "all") {
-    localStorage.removeItem("artifact-tag");
-  } else {
-    localStorage.setItem("artifact-tag", current);
-  }
-  scrollToTop();
-};
-
-const shouldShowElementByTag = (element: Artifact) => {
-  if (tag.value === "all") return true;
-  if (tag.value === "untagged") {
-    return !Array.isArray(element.tag) || element.tag.length === 0;
-  }
-  return element.tag?.includes(tag.value);
-};
 const shouldShowElement = (element: Artifact) => {
   return shouldShowElementByTag(element)
     && listItemMatchesSearch(element, listSearchStore.normalizedQuery, {
@@ -647,6 +608,16 @@ const filteredArtifacts = useFilteredDraggableList(artifacts, shouldShowElement)
     .current {
       border-bottom: 1px solid var(--primary-color);
       color: var(--primary-color);
+    }
+
+    .tag-manage-btn {
+      display: inline-flex;
+      align-items: center;
+      color: var(--comment-text-color);
+
+      &:hover {
+        color: var(--primary-color);
+      }
     }
   }
 }

@@ -6,7 +6,7 @@ import { useAppNotifyStore } from '@/store/appNotify';
 import { getFlowsUrlList } from '@/utils/getFlowsUrlList';
 import { isAbortError, runFrontendRequestTask } from '@/utils/requestConcurrency';
 import { isShareExpirationMode, isShareExpirationUnit } from '@/utils/share';
-import { normalizeTagArray } from '@/utils/shareTags';
+import { normalizeItemTags, normalizeTagArray } from '@/utils/shareTags';
 import { defineStore } from 'pinia';
 
 const { t } = i18n.global;
@@ -279,42 +279,33 @@ export const useSubsStore = defineStore('subsStore', {
   },
   actions: {
     async fetchSubsData() {
-      await Promise.allSettled([
+      const results = await Promise.allSettled([
         runFrontendRequestTask(async () => {
           const res = await subsApi.getSubs();
-          if ('data' in res.data) {
-            this.subs = res.data.data.map(i => {
-              if (!Array.isArray(i.tag)) {
-                i.tag = []
-              }
-              return i
-            });
-          }
+          if (res?.data?.status !== 'success' || !Array.isArray(res.data.data)) return false;
+          this.subs = res.data.data.map(normalizeItemTags);
+          return true;
         }, 'subs.getSubs'),
         runFrontendRequestTask(async () => {
           const res = await subsApi.getCollections();
-          if ('data' in res.data) {
-            this.collections = res.data.data.map(i => {
-              if (!Array.isArray(i.tag)) {
-                i.tag = []
-              }
-              return i
-            });
-          }
+          if (res?.data?.status !== 'success' || !Array.isArray(res.data.data)) return false;
+          this.collections = res.data.data.map(normalizeItemTags);
+          return true;
         }, 'subs.getCollections'),
         runFrontendRequestTask(async () => {
           const res = await filesApi.getWholeFiles();
-          if ('data' in res.data) {
-            this.files = res.data.data;
-          }
+          if (res?.data?.status !== 'success' || !Array.isArray(res.data.data)) return false;
+          this.files = res.data.data.map(normalizeItemTags);
+          return true;
         }, 'files.getWholeFiles'),
         runFrontendRequestTask(async () => {
           const res = await shareApi.getShares();
-          if ('data' in res.data) {
-            this.shares = res.data.data.map(normalizeShare);
-          }
+          if (res?.data?.status !== 'success' || !Array.isArray(res.data.data)) return false;
+          this.shares = res.data.data.map(normalizeShare);
+          return true;
         }, 'share.getShares'),
       ]);
+      return results.every((result) => result.status === 'fulfilled' && result.value);
     },
     setOneData(type: string, name: string, data: any) {
       const index = this[type].findIndex(item => item.name === name);
@@ -333,8 +324,7 @@ export const useSubsStore = defineStore('subsStore', {
           res = await filesApi.getWholeFile(name);
         }
         if (res?.data?.status === 'success') {
-          const index = this[type].findIndex(item => item.name === name);
-          this[type][index] = res.data.data;
+          this.setOneData(type, name, normalizeItemTags(res.data.data));
         } 
       } catch (error) {
         console.log('updateOneData error', error);

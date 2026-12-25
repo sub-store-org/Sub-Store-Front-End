@@ -59,6 +59,8 @@ interface SettingsPostData {
   };
   gistUpload?: GistUploadMode;
   gistDownloadTokenStrategy?: DownloadTokenStrategy;
+  tagOrder?: string[];
+  customTags?: string[];
   appearanceSetting?: {
     isSimpleMode?: boolean; // 简洁模式
     isLeftRight?: boolean; // 卡片右滑呼出

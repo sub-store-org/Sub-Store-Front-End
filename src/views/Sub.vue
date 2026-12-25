@@ -108,7 +108,10 @@
       <div v-if="tags && tags.length > 0" ref="radioWrapperRef" class="radio-wrapper" >
         <!-- <nut-radiogroup v-model="tag" direction="horizontal"> -->
           <!-- <nut-radio v-for="i in tags" shape="button" :label="String(i.value)">{{ i.label }}</nut-radio> -->
-          <span v-for="i in tags" class="tag" :class="{ 'current': i.value === tag }" @click="setTag(i.value)">{{ i.label }}</span>
+          <span v-for="i in tags" :key="i.value" class="tag" :class="{ 'current': i.value === tag }" @click="setTag(i.value)">{{ i.label }}</span>
+          <span class="tag tag-manage-btn" :title="$t('tagManage.title')" @click="tagManagerVisible = true">
+            <font-awesome-icon icon="fa-solid fa-sliders" />
+          </span>
         <!-- </nut-radiogroup> -->
       </div>
       <div class="subs-list-container" :style="{ paddingTop: `${radioWrapperHeight}px` }">
@@ -245,6 +248,11 @@
         <font-awesome-icon icon="fa-solid fa-arrow-up-right-from-square" />
       </a> -->
     </div>
+    <TagManagerPopup
+      v-model:visible="tagManagerVisible"
+      default-module="subCol"
+      @mutated="handleTagsMutated"
+    />
   </div>
 </template>
 
@@ -258,6 +266,7 @@ import draggable from "vuedraggable";
 
 import { useSubsApi } from "@/api/subs";
 import SubListItem from "@/components/SubListItem.vue";
+import TagManagerPopup from "@/components/TagManagerPopup.vue";
 import { useBackend } from "@/hooks/useBackend";
 import { useFilteredDraggableList } from "@/hooks/useFilteredDraggableList";
 import { useListViewMode } from "@/hooks/useListViewMode";
@@ -273,6 +282,8 @@ import { getShareCreatePath } from "@/utils/share";
 import { initStores } from "@/utils/initApp";
 import { listItemMatchesSearch, shouldSearchListRemark } from "@/utils/listSearch";
 import { isMobile } from "@/utils/isMobile";
+import { legacyTagFilter } from "@/utils/shareTags";
+import { useTagFilter } from "@/hooks/useTagFilter";
 const { env } = useBackend();
 const { showNotify } = useAppNotifyStore();
 const subsApi = useSubsApi();
@@ -292,6 +303,7 @@ const listSearchStore = useListSearchStore();
 const router = useRouter();
 const { hasSubs, hasCollections, subs, collections } = storeToRefs(subsStore);
 const { appearanceSetting } = storeToRefs(settingsStore);
+const tagManagerVisible = ref(false);
 const { effectiveListViewMode } = useListViewMode();
 const {
   // isSimpleMode,
@@ -308,58 +320,13 @@ const swipeDisabled = ref(false);
 const touchStartY = ref(null);
 const touchStartX = ref(null);
 const sortFailed = ref(false);
-const hasUntagged = ref(false);
-const hasLocal = ref(false);
-const hasRemote = ref(false);
 const tagNavBarHeight = computed(() => {
   return navBarHeight.value;
 });
-const getTag = () => {
-    return localStorage.getItem('sub-tag') || 'all';
-  };
-const tag = ref(getTag());
-const tags = computed(() => {
-  if(!hasSubs.value && !hasCollections.value) return [];
-  // 从 subs 和 collections 中获取所有的 tag, 去重
-  const set = new Set();
-  subs.value.forEach(sub => {
-    if(sub.source === 'remote') {
-      hasRemote.value = true;
-    } else {
-      hasLocal.value = true;
-    }
-    if (Array.isArray(sub.tag) && sub.tag.length > 0) {
-      sub.tag.forEach(i => {
-        set.add(i);
-      });
-    } else {
-      hasUntagged.value = true;
-    }
-  });
-  collections.value.forEach(col => {
-    if (Array.isArray(col.tag) && col.tag.length > 0) {
-      col.tag.forEach(i => {
-        set.add(i);
-      });
-    } else {
-      hasUntagged.value = true;
-    }
-  });
-
-  let tags: any[] = Array.from(set);
-  if(tags.length === 0 && !hasRemote.value && !hasLocal.value) return [];
-  tags = tags.map(i => ({ label: i, value: i }));
-  
-  const result = [{ label: t("specificWord.all"), value: "all" }, ...tags];
-  if(hasRemote.value) result.push({ label: t("editorPage.subConfig.basic.source.remote"), value: "remote" });
-  if(hasLocal.value) result.push({ label: t("editorPage.subConfig.basic.source.local"), value: "local" });
-  if(tags.length > 0 && hasUntagged.value) result.push({ label: t("specificWord.untagged"), value: "untagged" });
-
-  if (!result.find(i => i.value === tag.value)) {
-    tag.value = 'all';
-  }
-  return result;
-});
+const { tags, tag, setTag, handleTagsMutated, matches: shouldShowElementByTag } = useTagFilter(
+  "subCol",
+  () => [...subs.value, ...collections.value],
+);
 const handleShare = (element, type) => {
   const shareType = type === "collection" ? "col" : "sub";
   router.push(getShareCreatePath(shareType, element.name));
@@ -483,12 +450,19 @@ const handleDragEnd = (dataValue: any) => {
   swipeDisabled.value = false;
 };
 function getFoldState() {
-  let states = {};
   try {
-    const raw = localStorage.getItem('sub-fold');
-    states = raw ? JSON.parse(raw) : {};
-  } catch (e) {}
-  return states;
+    const saved = localStorage.getItem("sub-fold:v2");
+    if (saved) return JSON.parse(saved);
+    const legacy = JSON.parse(localStorage.getItem("sub-fold") || "{}");
+    return Object.fromEntries(Object.entries(legacy).map(([type, states]) => [
+      type,
+      Object.fromEntries(Object.entries(states || {}).map(([key, value]) => [
+        legacyTagFilter(key, true), value,
+      ])),
+    ]));
+  } catch {
+    return {};
+  }
 }
 const fold = ref(getFoldState());
 const isFold = (type) => {
@@ -503,7 +477,7 @@ const toggleFold = (type) => {
     }
     fold.value[type][tag.value] = 1;
   }
-  localStorage.setItem('sub-fold', JSON.stringify(fold.value));
+  localStorage.setItem('sub-fold:v2', JSON.stringify(fold.value));
 };
 // const toggleSubFold = () => {
 //   isSubFold.value = !isSubFold.value;
@@ -522,33 +496,6 @@ const toggleFold = (type) => {
 //   }
 // };
 
-const scrollToTop = () => {
-  const scrollPosition = 0;
-  
-  window.scrollTo({
-    top: scrollPosition,
-    behavior: "smooth"
-  });
-};
-
-const setTag = (current) => {
-  tag.value = current;
-  if (current === 'all') {
-    localStorage.removeItem('sub-tag');
-  } else {
-    localStorage.setItem('sub-tag', current);
-  }
-  // 增加滚动到顶部
-  scrollToTop();
-};
-
-const shouldShowElementByTag = (element) => {
-  if(tag.value === 'all') return true;
-  if(tag.value === 'untagged') return !Array.isArray(element.tag) || element.tag.length === 0;
-  if(tag.value === 'remote') return element.source === 'remote';
-  if(tag.value === 'local') return element.source === 'local';
-  return element.tag?.includes(tag.value);
-};
 const shouldShowElement = (element) => {
   return shouldShowElementByTag(element)
     && listItemMatchesSearch(element, listSearchStore.normalizedQuery, {
@@ -825,6 +772,14 @@ const importTips = () => {
     .current {
       border-bottom: 1px solid var(--primary-color);
       color: var(--primary-color);
+    }
+    .tag-manage-btn {
+      display: inline-flex;
+      align-items: center;
+      color: var(--comment-text-color);
+      &:hover {
+        color: var(--primary-color);
+      }
     }
   }
   .subs-list-content {
