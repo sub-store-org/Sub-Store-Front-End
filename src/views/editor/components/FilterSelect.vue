@@ -72,6 +72,7 @@
         'hysteria',
         'hysteria2',
         'juicity',
+        'tsubasa',
         'mieru',
         'sudoku',
         'masque',

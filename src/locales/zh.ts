@@ -709,6 +709,7 @@ export default {
             'Hysteria',
             'Hysteria 2',
             'Juicity',
+            'Tsubasa',
             'mieru',
             'sudoku',
             'MASQUE',
